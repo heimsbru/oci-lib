@@ -305,12 +305,7 @@ fn fetch_cni_plugins(cache: &Path) -> Result<Vec<(String, PathBuf)>> {
     fs::create_dir_all(&directory)
         .map_err(|err| format!("creating {}: {err}", directory.display()))?;
     let names = ["bridge", "host-local", "loopback"];
-    run(Command::new("tar")
-        .arg("-xzf")
-        .arg(&archive)
-        .arg("-C")
-        .arg(&directory)
-        .args(names))?;
+    extract_cni_plugins(&archive, &directory, &names)?;
     names
         .into_iter()
         .map(|name| {
@@ -321,6 +316,38 @@ fn fetch_cni_plugins(cache: &Path) -> Result<Vec<(String, PathBuf)>> {
             Ok((name.to_string(), path))
         })
         .collect()
+}
+
+fn extract_cni_plugins(archive: &Path, directory: &Path, names: &[&str]) -> Result<()> {
+    let listing = Command::new("tar")
+        .arg("-tzf")
+        .arg(archive)
+        .output()
+        .map_err(|err| format!("starting tar: {err}"))?;
+    if !listing.status.success() {
+        return Err(format!(
+            "listing CNI archive {}: {}",
+            archive.display(),
+            String::from_utf8_lossy(&listing.stderr).trim()
+        ));
+    }
+    let listing = String::from_utf8_lossy(&listing.stdout);
+    // GNU tar requires the exact stored name, including any leading "./".
+    let members = names
+        .iter()
+        .map(|name| {
+            listing
+                .lines()
+                .find(|member| member.strip_prefix("./").unwrap_or(member) == *name)
+                .ok_or_else(|| format!("CNI plugin archive omitted {name}"))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    run(Command::new("tar")
+        .arg("-xzf")
+        .arg(archive)
+        .arg("-C")
+        .arg(directory)
+        .args(members))
 }
 
 /// musl-gcc does not search the glibc header tree, so linux/kd.h and
@@ -655,6 +682,37 @@ fn pad4(out: &mut Vec<u8>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extracts_cni_members_with_and_without_dot_prefix() {
+        let dir = env::temp_dir().join(format!("xtask-cni-{}", std::process::id()));
+        let source = dir.join("source");
+        let output = dir.join("output");
+        let archive = dir.join("plugins.tgz");
+        fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&output).unwrap();
+        let names = ["bridge", "host-local", "loopback"];
+        for name in names.into_iter().chain(["extra"]) {
+            fs::write(source.join(name), name).unwrap();
+        }
+        run(Command::new("tar")
+            .arg("-czf")
+            .arg(&archive)
+            .current_dir(&source)
+            .args(["./bridge", "host-local", "./loopback", "./extra"]))
+        .unwrap();
+
+        extract_cni_plugins(&archive, &output, &names).unwrap();
+        for name in names {
+            assert_eq!(fs::read_to_string(output.join(name)).unwrap(), name);
+        }
+        assert!(!output.join("extra").exists());
+        assert_eq!(
+            extract_cni_plugins(&archive, &output, &["missing"]).unwrap_err(),
+            "CNI plugin archive omitted missing"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn newc_archive_round_trips_through_cpio() {
