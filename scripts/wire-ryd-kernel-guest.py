@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Feed diorama-vm kernel/runsc into the oci-cri guest embed layout.
+"""Feed ryd-kernel kernel/runsc into the oci-cri guest embed layout.
 
 Updates crates/oci-cri/guest/out/{vmlinuz,initramfs,attestation.json} so the
 existing macOS embed path (build.rs / ROK_GUEST_*) picks up:
 
-- kernel Image from diorama-vm
-- /bin/runsc from diorama-vm
+- kernel Image from ryd-kernel
+- /bin/runsc from ryd-kernel
 - current CRI_INIT (sets ROK_OCI_RUNTIME when runsc is present)
 - optional rebuilt Linux oci-cri agent with the external-runtime shim
 """
@@ -241,22 +241,23 @@ def main() -> int:
         help="output guest/out directory for the macOS embed",
     )
     parser.add_argument(
-        "--diorama-vm",
+        "--ryd-kernel",
+        dest="ryd_kernel",
         type=Path,
-        default=Path("/Volumes/safe-vol/workspace/orgs/di-framework/diorama-vm"),
-        help="diorama-vm checkout providing artifacts/Image and artifacts/runsc",
+        default=repo.parent / "ryd-kernel",
+        help="ryd-kernel checkout providing artifacts/Image and artifacts/runsc",
     )
     parser.add_argument(
         "--kernel",
         type=Path,
         default=None,
-        help="override kernel Image path (defaults to <diorama-vm>/artifacts/Image)",
+        help="override kernel Image path (defaults to <ryd-kernel>/artifacts/Image)",
     )
     parser.add_argument(
         "--runsc",
         type=Path,
         default=None,
-        help="override runsc path (defaults to <diorama-vm>/artifacts/runsc)",
+        help="override runsc path (defaults to <ryd-kernel>/artifacts/runsc)",
     )
     parser.add_argument(
         "--agent",
@@ -265,8 +266,8 @@ def main() -> int:
         help="optional rebuilt Linux oci-cri binary with the external-runtime shim",
     )
     args = parser.parse_args()
-    kernel = args.kernel or (args.diorama_vm / "artifacts/Image")
-    runsc = args.runsc or (args.diorama_vm / "artifacts/runsc")
+    kernel = args.kernel or (args.ryd_kernel / "artifacts/Image")
+    runsc = args.runsc or (args.ryd_kernel / "artifacts/runsc")
     for label, path in (("kernel", kernel), ("runsc", runsc)):
         if not path.is_file():
             print(f"missing {label}: {path}", file=sys.stderr)
@@ -275,7 +276,7 @@ def main() -> int:
         print(f"missing agent: {args.agent}", file=sys.stderr)
         return 1
     wire(args.source_dir, args.output_dir, repo, kernel, runsc, args.agent)
-    print(f"wired diorama-vm guest into {args.output_dir}")
+    print(f"wired ryd-kernel guest into {args.output_dir}")
     print(f"  kernel: {kernel}")
     print(f"  runsc:  {runsc}")
     if args.agent is not None:

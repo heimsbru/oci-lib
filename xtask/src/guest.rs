@@ -230,7 +230,7 @@ if mount -t virtiofs root /mnt/.host-root 2>/dev/null; then
     if mount -t ext4 "$img" /mnt/root 2>/dev/null || mount -t ext2 "$img" /mnt/root 2>/dev/null; then
         root_mounted=1
     else
-        # Kernels without CONFIG_BLK_DEV_LOOP (for example diorama-vm's Image)
+        # Kernels without CONFIG_BLK_DEV_LOOP
         # cannot mount the sparse store image. Fall back to tmpfs so CRI still
         # boots; image layers will not persist across guest restarts.
         echo "oci-cri: could not mount rok-store.img (loop/ext missing?); using tmpfs for /mnt/root" >&2
@@ -256,7 +256,7 @@ if ! mount -t virtiofs runroot /mnt/runroot 2>/dev/null; then
     mount -t tmpfs tmpfs /mnt/runroot
 fi
 
-# Prefer gVisor when the guest image includes runsc (diorama-vm feed).
+# Prefer gVisor when the guest image includes runsc (ryd-kernel feed).
 if [ -x /bin/runsc ]; then
     export ROK_OCI_RUNTIME=/bin/runsc
     echo "oci-cri: using external OCI runtime $ROK_OCI_RUNTIME" >&2

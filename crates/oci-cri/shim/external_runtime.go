@@ -76,7 +76,7 @@ func runtimeFlags(stateRoot string) []string {
 	flags := []string{
 		"--root", runtimeRoot(stateRoot),
 	}
-	// Defaults match the diorama-vm guest runsc options that already boot
+	// Defaults match the ryd-kernel guest runsc options that already boot
 	// under Apple Virtualization (host net, ignore cgroups, memory overlay).
 	extra := strings.TrimSpace(os.Getenv("ROK_OCI_RUNTIME_FLAGS"))
 	if extra == "" {

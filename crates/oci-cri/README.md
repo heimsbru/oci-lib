@@ -30,7 +30,7 @@ On first container creation the runtime moves itself into an
 `oci-cri-runtime-<pid>` leaf, then enables controllers for sibling workload
 cgroups. It rejects shared or already threaded roots before libcontainer can
 convert the hierarchy to threaded mode. Run a containerized daemon directly as
-PID 1; run diagnostic clients outside its cgroup. Existing diorama host setup
+PID 1; run diagnostic clients outside its cgroup. Existing ryd host setup
 can supply an empty root with the runtime already in its `init` leaf.
 
 Point any CRI-capable kubelet at the socket (see
@@ -139,23 +139,23 @@ the guest. Build the guest on Linux with `cargo xtask guest oci-cri` (or let
 the release download cache supply images once published). Until those artifacts
 exist, keep `vm` opt-in so plain workspace builds stay green.
 
-To feed a [diorama-vm](https://github.com/camelidae/diorama-vm) kernel and
+To feed a [ryd-kernel](https://github.com/heimsbru/ryd-kernel) kernel and
 gVisor `runsc` into the existing embed path (no host protocol changes):
 
 ```sh
-# Download Image + runsc from the latest camelidae/diorama-vm GitHub release:
-./scripts/wire-diorama-vm-guest.sh
+# Download Image + runsc from the latest heimsbru/ryd-kernel GitHub release:
+./scripts/wire-ryd-kernel-guest.sh
 
 # Or pin a release / use a local checkout:
-# DIORAMA_VM_RELEASE=v0.1.0 ./scripts/wire-diorama-vm-guest.sh
-# DIORAMA_VM=/path/to/diorama-vm BUILD_AGENT=0 ./scripts/wire-diorama-vm-guest.sh
+# RYD_KERNEL_RELEASE=v0.1.1 ./scripts/wire-ryd-kernel-guest.sh
+# RYD_KERNEL=/path/to/ryd-kernel BUILD_AGENT=0 ./scripts/wire-ryd-kernel-guest.sh
 ```
 
 That script rebuilds the Linux `oci-cri` agent (unless `BUILD_AGENT=0`), embeds
-`/bin/runsc`, swaps in the diorama-vm `Image`, refreshes `attestation.json`, and
-writes `crates/oci-cri/guest/out/`. Prefer a local `DIORAMA_VM` checkout when
-present; otherwise it downloads from `camelidae/diorama-vm` releases
-(`DIORAMA_VM_RELEASE`, default `latest`). The oci-lib release workflow does the
+`/bin/runsc`, swaps in the ryd-kernel `Image`, refreshes `attestation.json`, and
+writes `crates/oci-cri/guest/out/`. Set `RYD_KERNEL` to use artifacts from a
+local checkout. Otherwise it downloads from `heimsbru/ryd-kernel` releases
+(`RYD_KERNEL_RELEASE`, default `latest`). The oci-lib release workflow does the
 same via `ROK_GUEST_KERNEL_SRC` / `ROK_RUNSC` during `cargo xtask guest`.
 Guest init sets `ROK_OCI_RUNTIME=/bin/runsc` so the shim drives containers
 through runsc instead of libcontainer. Kernels without `veth` skip guest CNI
