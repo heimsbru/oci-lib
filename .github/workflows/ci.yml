@@ -103,7 +103,7 @@ jobs:
           print(path)
           ')
           test -n "$BIN"
-          sudo env PATH="$PATH" ROB_TEST_REGISTRY=localhost:5000 ROB_REQUIRE_BUILD=1 "$BIN" --nocapture --test-threads=1
+          sudo env PATH="$PATH" CARGO_BIN_EXE_oci-builder="$PWD/target/debug/oci-builder" ROB_TEST_REGISTRY=localhost:5000 ROB_REQUIRE_BUILD=1 "$BIN" --nocapture --test-threads=1
       - name: Build and run oci-runner integration test as root
         run: |
           set -euo pipefail
@@ -248,4 +248,4 @@ jobs:
           print(path)
           ')
           test -n "$BIN"
-          ROB_TEST_REGISTRY=localhost:5000 ROB_REQUIRE_BUILD=1 "$BIN" --nocapture --test-threads=1
+          env CARGO_BIN_EXE_oci-builder="$PWD/target/debug/oci-builder" ROB_TEST_REGISTRY=localhost:5000 ROB_REQUIRE_BUILD=1 "$BIN" --nocapture --test-threads=1
