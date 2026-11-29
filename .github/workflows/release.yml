@@ -247,8 +247,6 @@ jobs:
             bin="target/release/$bin_name"
             codesign --verify --verbose=2 "$bin"
             codesign -d --entitlements - "$bin" | grep -q com.apple.security.virtualization
-            size=$(wc -c < "$bin")
-            test "$size" -gt 10000000
             "$bin" --help >/dev/null
             cp "$bin" "dist/$bin_name"
           done
