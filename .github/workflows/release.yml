@@ -11,18 +11,17 @@ on:
   # Explicit workflow_dispatch trigger allows Auto Tag and maintainers to dispatch release workflows.
   workflow_dispatch:
     inputs:
-      diorama_vm_release:
-        description: camelidae/diorama-vm release tag to embed (e.g. v0.1.0, or latest)
+      ryd_kernel_release:
+        description: heimsbru/ryd-kernel release tag to embed (e.g. v0.1.1, or latest)
         required: false
-        default: latest
         type: string
 
 permissions:
   contents: read
 
 env:
-  DIORAMA_VM_REPO: camelidae/diorama-vm
-  DIORAMA_VM_RELEASE: ${{ github.event.inputs.diorama_vm_release || vars.DIORAMA_VM_RELEASE || 'latest' }}
+  RYD_KERNEL_REPO: heimsbru/ryd-kernel
+  RYD_KERNEL_RELEASE: ${{ github.event.inputs.ryd_kernel_release || vars.RYD_KERNEL_RELEASE || 'latest' }}
 
 concurrency:
   group: release-${{ github.ref }}
@@ -109,29 +108,31 @@ jobs:
         with:
           name: ${{ matrix.target }}
           path: dist/
-      - name: Download diorama-vm Image and runsc
+      - name: Download ryd-kernel Image and runsc
         if: matrix.guest
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/diorama-vm-feed"
-          tag="${DIORAMA_VM_RELEASE}"
+          mkdir -p "$HOME/ryd-kernel-feed"
+          tag="${RYD_KERNEL_RELEASE}"
           if [[ -z "$tag" || "$tag" == "latest" ]]; then
-            tag="$(curl -fsSL "https://api.github.com/repos/${DIORAMA_VM_REPO}/releases/latest" \
+            tag="$(curl -fsSL "https://api.github.com/repos/${RYD_KERNEL_REPO}/releases/latest" \
               | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')"
           fi
-          base="https://github.com/${DIORAMA_VM_REPO}/releases/download/${tag}"
-          echo "embedding diorama-vm ${tag}"
-          curl -fsSL -o "$HOME/diorama-vm-feed/Image" "${base}/Image"
-          curl -fsSL -o "$HOME/diorama-vm-feed/runsc" "${base}/runsc"
-          curl -fsSL -o "$HOME/diorama-vm-feed/SHA256SUMS" "${base}/SHA256SUMS"
+          base="https://github.com/${RYD_KERNEL_REPO}/releases/download/${tag}"
+          echo "embedding ryd-kernel ${tag}"
+          curl -fsSL -o "$HOME/ryd-kernel-feed/Image" "${base}/Image"
+          curl -fsSL -o "$HOME/ryd-kernel-feed/runsc" "${base}/runsc"
+          curl -fsSL -o "$HOME/ryd-kernel-feed/SHA256SUMS" "${base}/SHA256SUMS"
           (
-            cd "$HOME/diorama-vm-feed"
+            cd "$HOME/ryd-kernel-feed"
             awk '/ (Image|runsc)$/ {print}' SHA256SUMS | sha256sum -c -
           )
-          chmod +x "$HOME/diorama-vm-feed/runsc"
-          echo "DIORAMA_VM_TAG=${tag}" >> "$GITHUB_ENV"
-          echo "ROK_GUEST_KERNEL_SRC=$HOME/diorama-vm-feed/Image" >> "$GITHUB_ENV"
-          echo "ROK_RUNSC=$HOME/diorama-vm-feed/runsc" >> "$GITHUB_ENV"
+          chmod +x "$HOME/ryd-kernel-feed/runsc"
+          {
+            echo "RYD_KERNEL_TAG=${tag}"
+            echo "ROK_GUEST_KERNEL_SRC=$HOME/ryd-kernel-feed/Image"
+            echo "ROK_RUNSC=$HOME/ryd-kernel-feed/runsc"
+          } >> "$GITHUB_ENV"
       - name: Build the Apple Silicon guests
         if: matrix.guest
         run: |
@@ -144,7 +145,7 @@ jobs:
           members = {m["path"] for m in att.get("members", [])}
           if "bin/runsc" not in members:
               raise SystemExit("oci-cri guest attestation missing bin/runsc; check ROK_RUNSC")
-          print(f"oci-cri guest embeds runsc; diorama-vm tag={os.environ.get('DIORAMA_VM_TAG', '?')}")
+          print(f"oci-cri guest embeds runsc; ryd-kernel tag={os.environ.get('RYD_KERNEL_TAG', '?')}")
           PY
       - name: Validate guest compatibility metadata
         if: matrix.guest

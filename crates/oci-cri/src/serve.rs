@@ -79,7 +79,7 @@ pub fn engine_serve() -> Result<i32, Error> {
         streaming_port: 0,
         pod_cidr: String::new(),
         // Host writes the runroot marker when Config::insecure_registries is
-        // set. Default true for this guest path: diorama's in-cluster
+        // set. Default true for this guest path: ryd's in-cluster
         // registry speaks plain HTTP and DockerInsecureSkipTLSVerify is what
         // unlocks the containers/image HTTPS→HTTP fallback.
         insecure_registries: true,
