@@ -122,3 +122,5 @@ static ROK_NSEXEC_KEEP: unsafe extern "C" fn() -> i32 = rok_nsexec_keep;
 
 /// TOML-configured executable runtime handlers.
 pub mod runtime_plugin;
+/// Built-in `"vulkan"` runtime handler for Linux DRM and macOS guest `vtest`.
+pub mod vulkan;

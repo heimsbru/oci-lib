@@ -190,3 +190,23 @@ See [the CoreDNS regression guide](../../docs/repros/coredns-start.md) and
 [`scripts/repro-coredns-start.sh`](../../scripts/repro-coredns-start.sh) for the
 native regression gate. The script preserves diagnostics and exits nonzero on
 startup, retry, or removal failures.
+
+## Vulkan runtime handler
+
+When a Vulkan backend is available, the runtime advertises a built-in `vulkan`
+runtime handler next to the native one. A drop-in runtime named `vulkan` takes
+precedence over it.
+
+- Linux: the `/dev/dri/renderD*` nodes found at startup are bind-mounted into
+  the container, with a device cgroup rule for DRM (major 226).
+  `Config::dri_dir` selects the directory to probe; `Config::vulkan` sets the
+  backend directly.
+- macOS guest: the host runs `virgl_test_server --venus` and bridges it over
+  vsock to a guest socket, which containers see at `/run/ryd/vulkan.sock` with
+  `VN_DEBUG=vtest` and `VTEST_SOCKET_NAME` set. Under `runsc` the container is
+  started with `--host-uds=open`.
+
+On macOS, Vulkan discovery can be controlled with `RYD_DISABLE_VULKAN`,
+`RYD_VULKAN_VTEST_SOCKET`, and `RYD_VIRGL_SERVER`. Without a
+`virgl_test_server` binary the handler is not advertised; `oci-cri diagnose`
+reports which source was found.

@@ -19,7 +19,10 @@ use crate::cri::service::CriService;
 /// Call [`crate::cri::startup`] before creating threads. This entry point does not
 /// boot a macOS VM; use [`serve`] for the VM transport.
 #[cfg(target_os = "linux")]
-pub async fn serve_until(config: Config, shutdown: impl Future<Output = ()>) -> Result<()> {
+pub async fn serve_until(mut config: Config, shutdown: impl Future<Output = ()>) -> Result<()> {
+    if config.vulkan.is_none() && config.dri_dir.is_none() {
+        config.dri_dir = Some(std::path::PathBuf::from("/dev/dri"));
+    }
     config.validate()?;
     crate::cri::linux::open()?;
     struct EngineGuard;
@@ -45,6 +48,10 @@ pub fn serve(config: Config) -> Result<()> {
     config.validate()?;
     #[cfg(target_os = "linux")]
     {
+        let mut config = config;
+        if config.vulkan.is_none() && config.dri_dir.is_none() {
+            config.dri_dir = Some(std::path::PathBuf::from("/dev/dri"));
+        }
         crate::cri::linux::open()?;
         let engine: Arc<dyn Engine> = Arc::new(crate::cri::linux::LinuxEngine::new(
             config.root.clone(),

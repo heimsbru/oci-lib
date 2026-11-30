@@ -118,22 +118,53 @@ pub fn load(directory: &Path) -> Result<BTreeMap<String, RuntimePlugin>> {
     Ok(runtimes)
 }
 
-pub(crate) fn resolve<'a>(config: &'a Config, handler: &str) -> Result<Option<&'a RuntimePlugin>> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ResolvedHandler<'a> {
+    Native,
+    Vulkan(&'a crate::cri::vulkan::VulkanBackend),
+    Plugin(&'a RuntimePlugin),
+}
+
+impl<'a> ResolvedHandler<'a> {
+    pub(crate) fn platform_override(self) -> Option<&'a str> {
+        match self {
+            Self::Native | Self::Vulkan(_) => None,
+            Self::Plugin(plugin) => Some(plugin.platform.as_str()),
+        }
+    }
+
+    pub(crate) fn apply(self, spec: &mut Value) -> Result<()> {
+        match self {
+            Self::Native => Ok(()),
+            Self::Vulkan(backend) => crate::cri::vulkan::apply(backend, spec),
+            Self::Plugin(plugin) => plugin.apply(spec),
+        }
+    }
+}
+
+pub(crate) fn resolve<'a>(config: &'a Config, handler: &str) -> Result<ResolvedHandler<'a>> {
     if handler.is_empty() {
-        return Ok(None);
+        return Ok(ResolvedHandler::Native);
+    }
+    if handler == crate::cri::vulkan::RUNTIME_HANDLER_VULKAN {
+        if let Some(backend) = &config.vulkan {
+            return Ok(ResolvedHandler::Vulkan(backend));
+        }
     }
     config
         .runtimes
         .get(handler)
-        .map(Some)
+        .map(ResolvedHandler::Plugin)
         .ok_or_else(|| invalid(format!("unknown runtime handler {handler}")))
 }
 
-pub(crate) fn matches_image(plugin: Option<&RuntimePlugin>, image: &EngineImage) -> bool {
-    match plugin {
-        Some(p) => p.platform == format!("{}/{}", image.os, image.architecture),
+pub(crate) fn matches_image(handler: ResolvedHandler<'_>, image: &EngineImage) -> bool {
+    match handler {
+        ResolvedHandler::Plugin(p) => p.platform == format!("{}/{}", image.os, image.architecture),
         // Older fake/serialized records lacked platform fields; never accept WASI natively.
-        None => image.os.is_empty() || image.os == "linux",
+        ResolvedHandler::Native | ResolvedHandler::Vulkan(_) => {
+            image.os.is_empty() || image.os == "linux"
+        }
     }
 }
 
@@ -172,11 +203,18 @@ mod tests {
             architecture: "wasm32".into(),
             ..Default::default()
         };
-        assert!(matches_image(Some(plugin), &wasm));
-        assert!(!matches_image(None, &wasm));
-        assert!(!matches_image(Some(plugin), &EngineImage::default()));
-        assert!(resolve(&Config::default(), "").unwrap().is_none());
+        assert!(matches_image(ResolvedHandler::Plugin(plugin), &wasm));
+        assert!(!matches_image(ResolvedHandler::Native, &wasm));
+        assert!(!matches_image(
+            ResolvedHandler::Plugin(plugin),
+            &EngineImage::default()
+        ));
+        assert_eq!(
+            resolve(&Config::default(), "").unwrap(),
+            ResolvedHandler::Native
+        );
         assert!(resolve(&Config::default(), "unknown").is_err());
+        assert!(resolve(&Config::default(), "vulkan").is_err());
         std::fs::write(dir.path().join("duplicate.toml"), &config).unwrap();
         assert!(load(dir.path()).is_err());
         std::fs::remove_file(dir.path().join("duplicate.toml")).unwrap();

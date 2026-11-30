@@ -47,6 +47,10 @@ pub struct Config {
     pub pod_cidr: String,
     /// Allow HTTP registries / skipped TLS verification when pulling.
     pub insecure_registries: bool,
+    /// Optional built-in `"vulkan"` runtime handler backend.
+    pub vulkan: Option<crate::cri::vulkan::VulkanBackend>,
+    /// Optional Linux DRM directory probed on daemon startup when `vulkan` is `None`.
+    pub dri_dir: Option<PathBuf>,
 }
 
 /// Marker file under `Config::state_root` (guest `/mnt/runroot`) that enables
@@ -93,6 +97,8 @@ impl Default for Config {
             streaming_port: 0,
             pod_cidr: String::new(),
             insecure_registries: false,
+            vulkan: None,
+            dri_dir: None,
         }
     }
 }

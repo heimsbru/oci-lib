@@ -10,9 +10,13 @@
 use std::fs::File;
 use std::io::{self, Read};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::rc::Retained;
@@ -26,15 +30,33 @@ use oci_util::vm::{
 use crate::config::Config;
 use crate::error::{Error, ErrorCode};
 use crate::guest_config::GUEST;
-use crate::proto::{GUEST_BANNER, VSOCK_PORT};
+use crate::proto::{GUEST_BANNER, VSOCK_PORT, VSOCK_VULKAN_PORT, VULKAN_READY_BYTE};
+
+/// Maximum safe Unix domain socket path length on macOS (`sockaddr_un.sun_path` is 104 bytes).
+const MAX_DARWIN_UNIX_SOCKET_LEN: usize = 96;
 
 struct Shared {
     jobs: std::sync::mpsc::Sender<Job>,
     join: Option<JoinHandle<()>>,
+    vulkan: Option<ManagedVulkanHost>,
+}
+
+struct ManagedVulkanHost {
+    stop: Arc<AtomicBool>,
+    child: Option<Child>,
+    owned_socket: Option<PathBuf>,
+    relay: Option<JoinHandle<()>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum HostVulkanSource {
+    ExternalSocket(PathBuf),
+    ServerBinary(PathBuf),
 }
 
 enum Job {
     Connect {
+        port: u32,
         reply: std::sync::mpsc::Sender<Result<(File, File), Error>>,
     },
     Stop {
@@ -60,7 +82,7 @@ pub fn serve(config: Config) -> Result<(), Error> {
 }
 
 /// Report whether this Mac can boot the embedded CRI guest.
-pub fn diagnose(_config: &Config) -> Result<String, Error> {
+pub fn diagnose(config: &Config) -> Result<String, Error> {
     let mut lines = Vec::new();
     let mut blocked = false;
     if virtualization_supported() {
@@ -92,6 +114,22 @@ pub fn diagnose(_config: &Config) -> Result<String, Error> {
         }
     }
     lines.extend(lines_from_attestation(EMBEDDED_ATTESTATION));
+    match discover_host_vulkan(config) {
+        Some(HostVulkanSource::ExternalSocket(sock)) => {
+            lines.push(format!(
+                "[ok] vulkan vtest external socket {}",
+                sock.display()
+            ));
+        }
+        Some(HostVulkanSource::ServerBinary(bin)) => {
+            lines.push(format!("[ok] vulkan vtest server {}", bin.display()));
+        }
+        None => {
+            lines.push(
+                "[note] vulkan runtime handler disabled (virgl_test_server not found)".into(),
+            );
+        }
+    }
     lines.push(
         "[note] guest CNI uses a quarter of its NAT IPv4 subnet; ClusterIP services still require kube-proxy"
             .into(),
@@ -127,10 +165,16 @@ fn open(config: &Config) -> Result<(), Error> {
     std::fs::create_dir_all(&config.state_root).map_err(io_err)?;
     crate::config::sync_insecure_registries_marker(&config.state_root, config.insecure_registries)
         .map_err(io_err)?;
+    let mut started_vulkan = start_host_vulkan_server(config);
+    crate::vulkan::sync_vtest_marker(&config.state_root, started_vulkan.is_some())
+        .map_err(io_err)?;
     let exports = plan_exports(config)?;
     let (kernel, initrd) = locate_artifacts()?;
     let mut slot = SESSION.lock().unwrap_or_else(|poison| poison.into_inner());
     if slot.is_some() {
+        if let Some(vk) = started_vulkan.take() {
+            stop_host_vulkan(vk.1);
+        }
         return Err(fail(ErrorCode::State, "CRI guest is already open"));
     }
     let (tx, rx) = std::sync::mpsc::channel();
@@ -141,11 +185,27 @@ fn open(config: &Config) -> Result<(), Error> {
     *slot = Some(Shared {
         jobs: tx,
         join: Some(join),
+        vulkan: None,
     });
     drop(slot);
     // Wait until the guest agent accepts a vsock and returns the banner.
     let (mut read, _write) = connect()?;
-    expect_banner(&mut read)?;
+    if let Err(err) = expect_banner(&mut read) {
+        if let Some(vk) = started_vulkan.take() {
+            stop_host_vulkan(vk.1);
+        }
+        let _ = shutdown();
+        return Err(err);
+    }
+    if let Some((host_vtest_socket, mut vulkan_host)) = started_vulkan {
+        let stop_flag = Arc::clone(&vulkan_host.stop);
+        let relay = spawn_host_vulkan_relay(host_vtest_socket, stop_flag);
+        vulkan_host.relay = relay;
+        let mut slot = SESSION.lock().unwrap_or_else(|poison| poison.into_inner());
+        if let Some(shared) = slot.as_mut() {
+            shared.vulkan = Some(vulkan_host);
+        }
+    }
     Ok(())
 }
 
@@ -154,6 +214,9 @@ fn shutdown() -> Result<(), Error> {
     let Some(mut shared) = slot.take() else {
         return Ok(());
     };
+    if let Some(vk) = shared.vulkan.as_ref() {
+        vk.stop.store(true, Ordering::SeqCst);
+    }
     let (tx, rx) = std::sync::mpsc::channel();
     shared
         .jobs
@@ -163,6 +226,9 @@ fn shutdown() -> Result<(), Error> {
         .map_err(|_| fail(ErrorCode::Internal, "guest thread dropped shutdown"))??;
     if let Some(join) = shared.join.take() {
         let _ = join.join();
+    }
+    if let Some(vk) = shared.vulkan.take() {
+        stop_host_vulkan(vk);
     }
     Ok(())
 }
@@ -216,6 +282,10 @@ fn spawn_proxy(client: UnixStream, vsock_read: File, vsock_write: File) {
 }
 
 fn connect() -> Result<(File, File), Error> {
+    connect_port(VSOCK_PORT)
+}
+
+fn connect_port(port: u32) -> Result<(File, File), Error> {
     let slot = SESSION.lock().unwrap_or_else(|poison| poison.into_inner());
     let shared = slot
         .as_ref()
@@ -223,7 +293,7 @@ fn connect() -> Result<(File, File), Error> {
     let (tx, rx) = std::sync::mpsc::channel();
     shared
         .jobs
-        .send(Job::Connect { reply: tx })
+        .send(Job::Connect { port, reply: tx })
         .map_err(|_| fail(ErrorCode::Internal, "guest thread has stopped"))?;
     drop(slot);
     rx.recv()
@@ -272,8 +342,9 @@ fn worker(
     let mut guest: Option<Guest> = None;
     while let Ok(job) = rx.recv() {
         match job {
-            Job::Connect { reply } => {
-                let result = ensure_guest(&mut guest, &kernel, &initrd, &exports).and_then(dial);
+            Job::Connect { port, reply } => {
+                let result = ensure_guest(&mut guest, &kernel, &initrd, &exports)
+                    .and_then(|g| dial(g, port));
                 let _ = reply.send(result);
             }
             Job::Stop { reply } => {
@@ -300,8 +371,8 @@ fn ensure_guest<'a>(
     Ok(guest.as_ref().expect("guest just set"))
 }
 
-fn dial(guest: &Guest) -> Result<(File, File), Error> {
-    connect_guest_vsock(&guest.vm, &guest.queue, VSOCK_PORT, GUEST.boot_timeout).map_err(map_vm)
+fn dial(guest: &Guest, port: u32) -> Result<(File, File), Error> {
+    connect_guest_vsock(&guest.vm, &guest.queue, port, GUEST.boot_timeout).map_err(map_vm)
 }
 
 fn boot(kernel: &Path, initrd: &Path, exports: &[Export]) -> Result<Guest, Error> {
@@ -417,10 +488,181 @@ fn fail(code: ErrorCode, message: impl Into<String>) -> Error {
     Error::new(code, message, "")
 }
 
+fn is_executable_file(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.metadata()
+        .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+        .unwrap_or(false)
+}
+
+fn discover_host_vulkan(config: &Config) -> Option<HostVulkanSource> {
+    if std::env::var_os("RYD_DISABLE_VULKAN").is_some_and(|v| !v.is_empty() && v != "0") {
+        return None;
+    }
+    if let Some(sock) = std::env::var_os("RYD_VULKAN_VTEST_SOCKET") {
+        let sock_path = PathBuf::from(sock);
+        if !sock_path.as_os_str().is_empty() && sock_path.exists() {
+            return Some(HostVulkanSource::ExternalSocket(sock_path));
+        }
+    }
+    let mut candidates = Vec::new();
+    if let Some(explicit) = std::env::var_os("RYD_VIRGL_SERVER") {
+        if !explicit.is_empty() {
+            candidates.push(PathBuf::from(explicit));
+        }
+    }
+    for share in &config.host_shares {
+        candidates.push(share.join("addons/vulkan/virgl_test_server"));
+    }
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            candidates.push(dir.join("virgl_test_server"));
+        }
+    }
+    candidates.push(PathBuf::from("/opt/homebrew/bin/virgl_test_server"));
+    candidates.push(PathBuf::from("/usr/local/bin/virgl_test_server"));
+    candidates
+        .into_iter()
+        .find(|candidate| is_executable_file(candidate))
+        .map(HostVulkanSource::ServerBinary)
+}
+
+fn select_managed_vtest_socket_path(state_root: &Path, pid: u32) -> PathBuf {
+    let preferred = state_root.join("vk.sock");
+    if preferred
+        .as_os_str()
+        .to_str()
+        .is_some_and(|s| s.len() <= MAX_DARWIN_UNIX_SOCKET_LEN)
+    {
+        preferred
+    } else {
+        PathBuf::from(format!("/tmp/oci-cri-vk-{pid}.sock"))
+    }
+}
+
+fn start_host_vulkan_server(config: &Config) -> Option<(PathBuf, ManagedVulkanHost)> {
+    let source = discover_host_vulkan(config)?;
+    let stop = Arc::new(AtomicBool::new(false));
+    match source {
+        HostVulkanSource::ExternalSocket(socket) => Some((
+            socket,
+            ManagedVulkanHost {
+                stop,
+                child: None,
+                owned_socket: None,
+                relay: None,
+            },
+        )),
+        HostVulkanSource::ServerBinary(executable) => {
+            let socket = select_managed_vtest_socket_path(&config.state_root, std::process::id());
+            let _ = std::fs::remove_file(&socket);
+            let mut command = Command::new(&executable);
+            command
+                .args(["--no-virgl", "--venus", "--socket-path"])
+                .arg(&socket)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::inherit())
+                .process_group(0);
+            let mut child = match command.spawn() {
+                Ok(child) => child,
+                Err(err) => {
+                    eprintln!(
+                        "oci-cri: failed to start {} for Vulkan vtest: {err}",
+                        executable.display()
+                    );
+                    return None;
+                }
+            };
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < deadline {
+                if socket.exists() {
+                    return Some((
+                        socket.clone(),
+                        ManagedVulkanHost {
+                            stop,
+                            child: Some(child),
+                            owned_socket: Some(socket),
+                            relay: None,
+                        },
+                    ));
+                }
+                if let Ok(Some(status)) = child.try_wait() {
+                    eprintln!(
+                        "oci-cri: {} exited early ({status}); Vulkan handler disabled",
+                        executable.display()
+                    );
+                    return None;
+                }
+                thread::sleep(Duration::from_millis(25));
+            }
+            eprintln!(
+                "oci-cri: timed out waiting for Vulkan vtest socket {}",
+                socket.display()
+            );
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = std::fs::remove_file(&socket);
+            None
+        }
+    }
+}
+
+fn spawn_host_vulkan_relay(host_socket: PathBuf, stop: Arc<AtomicBool>) -> Option<JoinHandle<()>> {
+    thread::Builder::new()
+        .name("oci-cri-vk-host".into())
+        .spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                let (mut vsock_read, vsock_write) = match connect_port(VSOCK_VULKAN_PORT) {
+                    Ok(pair) => pair,
+                    Err(err) => {
+                        if !stop.load(Ordering::Relaxed) {
+                            eprintln!("oci-cri: vulkan vsock standby connect failed: {err}");
+                        }
+                        break;
+                    }
+                };
+                let mut token = [0u8; 1];
+                if vsock_read.read_exact(&mut token).is_err() {
+                    if stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(50));
+                    continue;
+                }
+                if token[0] != VULKAN_READY_BYTE {
+                    continue;
+                }
+                let target = host_socket.clone();
+                thread::spawn(move || {
+                    if let Ok(host_stream) = UnixStream::connect(&target) {
+                        spawn_proxy(host_stream, vsock_read, vsock_write);
+                    }
+                });
+            }
+        })
+        .ok()
+}
+
+fn stop_host_vulkan(mut vulkan: ManagedVulkanHost) {
+    vulkan.stop.store(true, Ordering::SeqCst);
+    if let Some(mut child) = vulkan.child.take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    if let Some(sock) = vulkan.owned_socket.take() {
+        let _ = std::fs::remove_file(sock);
+    }
+    if let Some(relay) = vulkan.relay.take() {
+        let _ = relay.join();
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::plan_exports;
+    use super::{MAX_DARWIN_UNIX_SOCKET_LEN, plan_exports, select_managed_vtest_socket_path};
     use crate::config::Config;
+    use std::path::Path;
 
     #[test]
     fn exports_host_share_at_original_and_canonical_paths() {
@@ -471,5 +713,16 @@ mod tests {
 
         plan_exports(&config).unwrap();
         assert!(!manifest.exists());
+    }
+
+    #[test]
+    fn managed_vtest_socket_respects_darwin_sun_len_limit() {
+        let short = select_managed_vtest_socket_path(Path::new("/tmp/state"), 42);
+        assert_eq!(short, Path::new("/tmp/state/vk.sock"));
+
+        let deep = format!("/tmp/{}", "very-long-segment/".repeat(8));
+        let fallback = select_managed_vtest_socket_path(Path::new(&deep), 4242);
+        assert_eq!(fallback, Path::new("/tmp/oci-cri-vk-4242.sock"));
+        assert!(fallback.to_str().unwrap().len() <= MAX_DARWIN_UNIX_SOCKET_LEN);
     }
 }

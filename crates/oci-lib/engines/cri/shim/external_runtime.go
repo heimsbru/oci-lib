@@ -88,6 +88,23 @@ func runtimeFlags(stateRoot string) []string {
 	return flags
 }
 
+func runtimeFlagsForSpec(stateRoot, bin string, spec *specs.Spec) []string {
+	flags := runtimeFlags(stateRoot)
+	if filepath.Base(bin) == "runsc" && spec != nil && spec.Annotations["io.ryd.vulkan.vtest"] == "true" {
+		hasHostUds := false
+		for _, f := range flags {
+			if strings.HasPrefix(f, "--host-uds") {
+				hasHostUds = true
+				break
+			}
+		}
+		if !hasHostUds {
+			flags = append(flags, "--host-uds=open")
+		}
+	}
+	return flags
+}
+
 func getExtHandle(id string) (*extHandle, error) {
 	extHandlesMu.Lock()
 	defer extHandlesMu.Unlock()
@@ -185,7 +202,7 @@ func opStartExternal(req *opRequest, hooks *ioHooks) (retErr error) {
 	if err := prepareExternalNetNS(req, h, spec); err != nil {
 		return err
 	}
-	args := append(runtimeFlags(stateRootOf(req)), "run", "--bundle", h.bundleDir, req.ID)
+	args := append(runtimeFlagsForSpec(stateRootOf(req), bin, spec), "run", "--bundle", h.bundleDir, req.ID)
 	cmd := exec.Command(bin, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
