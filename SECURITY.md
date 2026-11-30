@@ -2,9 +2,9 @@
 
 ## Supported versions
 
-Security fixes are released for the latest `0.1.x` version of `buildah-ffi` and `oci-builder` on crates.io. Those two crates share one version number. Older releases, including earlier `0.1` releases, are not maintained.
+Security fixes are released for the latest `0.1.x` version of `oci-lib` on crates.io and of the `oci-builder`, `oci-runner`, and `oci-cri` CLIs on GitHub releases. They share one version number. Older releases, including earlier `0.1` releases, are not maintained.
 
-The supported Buildah pin is the `go.podman.io/buildah` version required by `crates/buildah-ffi/shim/go.mod`. A fix may bump that pin.
+The supported Buildah pin is the `go.podman.io/buildah` version required by `crates/oci-builder/shim/go.mod`. A fix may bump that pin.
 
 ## Reporting a vulnerability
 
@@ -12,7 +12,7 @@ Report vulnerabilities privately through [GitHub private vulnerability reporting
 
 Include:
 
-- The crate and version (`buildah-ffi`, `oci-builder`, or both)
+- The crate or CLI and version (`oci-lib` and the feature you enabled, or `oci-builder`, `oci-runner`, `oci-cri`)
 - Whether you used the library API or the `oci-builder` CLI
 - The host (distribution, root or rootless, storage driver, isolation)
 - What an attacker can do, and a way to reproduce it
@@ -29,7 +29,7 @@ There is no bug bounty.
 
 In scope:
 
-- `buildah-ffi`, the Go shim under `crates/buildah-ffi/shim`, and the `oci-builder` CLI
+- `oci-lib`, the workspace crates it is generated from, the Go shims under `crates/*/shim`, and the `oci-builder`, `oci-runner`, and `oci-cri` CLIs
 - Container breakout, unexpected code execution, credential or password disclosure, and privilege escalation caused by this code
 - A Buildah or containers-library flaw that affects the pinned module version
 - Compromise of the release path (the `release.yml` workflow or the crates.io trusted publisher)
