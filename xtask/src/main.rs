@@ -8,6 +8,9 @@
 //! Run it on Linux, on the same architecture as the Mac (arm64 for Apple
 //! Silicon). With no package it builds all product guests.
 //!
+//! `cargo xtask coalesce [--check]` regenerates the published `oci-lib` bundle
+//! crate from the workspace crates; see [`coalesce`].
+//!
 //! Optional env for the oci-cri guest:
 //! - `ROK_RUNSC`: path to a linux/arm64 `runsc` binary embedded as `/bin/runsc`
 //! - `ROK_GUEST_KERNEL_SRC`: path to an uncompressed ARM64 kernel `Image`
@@ -24,6 +27,7 @@ use std::process::{Command, ExitCode};
 use sha2::{Digest, Sha256};
 
 mod ca;
+mod coalesce;
 mod guest;
 
 #[path = "../../crates/oci-builder/src/protocol_version.rs"]
@@ -41,7 +45,11 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("guest") => guest(&args[1..]),
-        _ => Err("usage: cargo xtask guest [oci-builder|oci-runner|oci-cri]...".into()),
+        Some("coalesce") => coalesce(&args[1..]),
+        _ => Err(
+            "usage: cargo xtask <guest [oci-builder|oci-runner|oci-cri]... | coalesce [--check]>"
+                .into(),
+        ),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -50,6 +58,35 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn coalesce(args: &[String]) -> Result<()> {
+    let check_only = match args {
+        [] => false,
+        [flag] if flag == "--check" => true,
+        _ => return Err("usage: cargo xtask coalesce [--check]".into()),
+    };
+
+    let report = coalesce::coalesce(&workspace_root(), check_only)?;
+
+    if check_only && !report.changed.is_empty() {
+        for path in &report.changed {
+            eprintln!("out of date: {}", path.display());
+        }
+        return Err(format!(
+            "bundle crate '{}' is out of date ({} file(s) would change); run `cargo xtask coalesce`",
+            report.bundle,
+            report.changed.len()
+        ));
+    }
+
+    println!(
+        "coalesced {} crate(s) into '{}' ({} file(s) changed)",
+        report.members,
+        report.bundle,
+        report.changed.len()
+    );
+    Ok(())
 }
 
 fn guest(packages: &[String]) -> Result<()> {

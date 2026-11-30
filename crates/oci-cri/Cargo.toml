@@ -71,3 +71,8 @@ tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
 http = "1"
 hyper-util = { version = "0.1", features = ["tokio"] }
+
+[package.metadata.coalescer]
+feature = "cri"
+module = "cri"
+description = "Reusable CRI v1 runtime library backed by libcontainer"

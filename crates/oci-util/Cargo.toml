@@ -91,3 +91,8 @@ objc2-virtualization = { optional = true, version = "0.3.2", default-features = 
 [dev-dependencies]
 rcgen = "0.13"
 time = "0.3"
+
+[package.metadata.coalescer]
+feature = "util"
+module = "util"
+description = "Shared OCI utility and signature helpers"

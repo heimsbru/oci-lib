@@ -28,6 +28,7 @@ pub enum SigningScheme {
 }
 
 impl SigningScheme {
+    /// The scheme's `io.cncf.notary.signingScheme` value.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::X509 => SCHEME_X509,

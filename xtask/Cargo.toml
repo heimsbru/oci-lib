@@ -8,6 +8,8 @@ publish = false
 description = "Repository tasks. `cargo xtask guest` builds the Linux guest a Mac boots."
 
 [dependencies]
+coalescer = "0.2.0"
+toml = "0.8"
 flate2 = "1"
 sha2 = "0.10"
 x509-parser = "0.18"
