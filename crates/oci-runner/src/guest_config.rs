@@ -19,7 +19,9 @@ pub const GUEST: GuestConfig = GuestConfig {
     console_thread_name: "oci-runner-console",
     cache_dir_name: "oci-runner",
     no_self_sign_env: "ROR_NO_SELF_SIGN",
-    boot_timeout: Duration::from_secs(30),
+    // A first boot formats the 8 GiB store image; BusyBox mke2fs writes every
+    // inode table, which takes over a minute when several guests start at once.
+    boot_timeout: Duration::from_secs(120),
     handshake_timeout: Duration::from_secs(5),
     kernel_cmdline: "console=hvc0 reboot=k panic=1 init=/init",
 };
