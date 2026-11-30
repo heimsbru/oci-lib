@@ -74,7 +74,7 @@ unsafe extern "C" {
 #[cfg(test)]
 mod abi_constants {
     #![allow(dead_code)]
-    include!(concat!(env!("OUT_DIR"), "/abi_gen.rs"));
+    include!(concat!(env!("OUT_DIR"), "/rok_abi_gen.rs"));
 }
 
 #[cfg(test)]

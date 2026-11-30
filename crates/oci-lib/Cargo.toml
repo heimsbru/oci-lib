@@ -1,0 +1,326 @@
+[build-dependencies.cc]
+optional = true
+version = "1"
+
+[build-dependencies.protoc-bin-vendored]
+optional = true
+version = "3"
+
+[build-dependencies.tonic-prost-build]
+optional = true
+version = "0.14"
+
+[dependencies.base64]
+optional = true
+version = "0.23.1"
+
+[dependencies.ciborium]
+optional = true
+version = "0.2.2"
+
+[dependencies.flate2]
+optional = true
+version = "1"
+
+[dependencies.futures-core]
+optional = true
+version = "0.3"
+
+[dependencies.futures-util]
+optional = true
+version = "0.3"
+
+[dependencies.oci-spec]
+default-features = false
+features = ["distribution"]
+optional = true
+version = "0.10"
+
+[dependencies.p256]
+features = [
+    "ecdsa",
+    "pkcs8",
+]
+optional = true
+version = "0.14.0"
+
+[dependencies.p384]
+features = [
+    "ecdsa",
+    "pkcs8",
+]
+optional = true
+version = "0.14.0"
+
+[dependencies.p521]
+features = [
+    "ecdsa",
+    "pkcs8",
+]
+optional = true
+version = "0.14.0"
+
+[dependencies.prost]
+optional = true
+version = "0.14"
+
+[dependencies.rsa]
+features = [
+    "getrandom",
+    "sha2",
+]
+optional = true
+version = "0.9.10"
+
+[dependencies.serde]
+features = ["derive"]
+optional = true
+version = "1.0.229"
+
+[dependencies.serde_json]
+optional = true
+version = "1.0.151"
+
+[dependencies.sha1]
+optional = true
+version = "0.10"
+
+[dependencies.sha2]
+features = ["oid"]
+optional = true
+version = "0.10"
+
+[dependencies.tokio]
+features = [
+    "rt-multi-thread",
+    "macros",
+    "net",
+    "time",
+    "sync",
+    "io-util",
+    "process",
+    "signal",
+    "fs",
+]
+optional = true
+version = "1"
+
+[dependencies.tokio-stream]
+features = [
+    "sync",
+    "net",
+]
+optional = true
+version = "0.1"
+
+[dependencies.toml]
+optional = true
+version = "0.9.6"
+
+[dependencies.tonic]
+optional = true
+version = "0.14"
+
+[dependencies.tonic-prost]
+optional = true
+version = "0.14"
+
+[dependencies.ureq]
+default-features = true
+optional = true
+version = "3.2.0"
+
+[dependencies.x509-parser]
+optional = true
+version = "0.18.1"
+
+[dependencies.zstd]
+optional = true
+version = "0.14"
+
+[dev-dependencies]
+http = "1"
+rcgen = "0.13"
+tempfile = "3"
+time = "0.3"
+
+[dev-dependencies.hyper-util]
+features = ["tokio"]
+version = "0.1"
+
+[dev-dependencies.oci-lib]
+features = ["test-support"]
+path = "."
+
+[dev-dependencies.tower]
+features = ["util"]
+version = "0.5"
+
+[features]
+all = [
+    "builder",
+    "cri",
+    "runner",
+    "util",
+]
+builder = [
+    "dep:base64",
+    "dep:cc",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:ureq",
+    "util",
+]
+cri = [
+    "dep:base64",
+    "dep:cc",
+    "dep:futures-core",
+    "dep:futures-util",
+    "dep:libc",
+    "dep:oci-spec",
+    "dep:prost",
+    "dep:protoc-bin-vendored",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:sha1",
+    "dep:tokio",
+    "dep:tokio-stream",
+    "dep:toml",
+    "dep:tonic",
+    "dep:tonic-prost",
+    "dep:tonic-prost-build",
+]
+default = []
+default-policy = []
+guest-embed = [
+    "dep:flate2",
+    "dep:zstd",
+]
+runner = ["dep:cc"]
+test-support = []
+util = [
+    "dep:base64",
+    "dep:ciborium",
+    "dep:libc",
+    "dep:p256",
+    "dep:p384",
+    "dep:p521",
+    "dep:rsa",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:sha2",
+    "dep:x509-parser",
+]
+vm = [
+    "dep:block2",
+    "dep:dispatch2",
+    "dep:flate2",
+    "dep:objc2",
+    "dep:objc2-foundation",
+    "dep:objc2-virtualization",
+    "dep:zstd",
+    "util",
+]
+
+[package]
+description = "Feature-gated bundle crate coalescing oci-builder, oci-runner, oci-cri, and oci-util"
+name = "oci-lib"
+readme = "../../README.md"
+
+[package.edition]
+workspace = true
+
+[package.license]
+workspace = true
+
+[package.metadata.coalescer]
+bundle = true
+include_version = true
+
+[package.metadata.docs.rs]
+features = ["util"]
+
+[package.repository]
+workspace = true
+
+[package.rust-version]
+workspace = true
+
+[package.version]
+workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies.libc]
+optional = true
+version = "0.2"
+
+[target.'cfg(target_os = "macos")'.build-dependencies.flate2]
+optional = true
+version = "1"
+
+[target.'cfg(target_os = "macos")'.build-dependencies.zstd]
+optional = true
+version = "0.14"
+
+[target.'cfg(target_os = "macos")'.dependencies.block2]
+optional = true
+version = "0.6"
+
+[target.'cfg(target_os = "macos")'.dependencies.dispatch2]
+optional = true
+version = "0.3"
+
+[target.'cfg(target_os = "macos")'.dependencies.libc]
+optional = true
+version = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies.objc2]
+optional = true
+version = "0.6"
+
+[target.'cfg(target_os = "macos")'.dependencies.objc2-foundation]
+features = [
+    "NSArray",
+    "NSError",
+    "NSFileHandle",
+    "NSString",
+    "NSURL",
+]
+optional = true
+version = "0.3"
+
+[target.'cfg(target_os = "macos")'.dependencies.objc2-virtualization]
+default-features = false
+features = [
+    "VZBootLoader",
+    "VZDirectoryShare",
+    "VZDirectorySharingDeviceConfiguration",
+    "VZEntropyDeviceConfiguration",
+    "VZFileHandleSerialPortAttachment",
+    "VZGenericMachineIdentifier",
+    "VZGenericPlatformConfiguration",
+    "VZLinuxBootLoader",
+    "VZNATNetworkDeviceAttachment",
+    "VZNetworkDeviceAttachment",
+    "VZNetworkDeviceConfiguration",
+    "VZPlatformConfiguration",
+    "VZSerialPortAttachment",
+    "VZSerialPortConfiguration",
+    "VZSharedDirectory",
+    "VZSingleDirectoryShare",
+    "VZSocketDevice",
+    "VZSocketDeviceConfiguration",
+    "VZVirtioConsoleDeviceSerialPortConfiguration",
+    "VZVirtioEntropyDeviceConfiguration",
+    "VZVirtioFileSystemDeviceConfiguration",
+    "VZVirtioNetworkDeviceConfiguration",
+    "VZVirtioSocketConnection",
+    "VZVirtioSocketDevice",
+    "VZVirtioSocketDeviceConfiguration",
+    "VZVirtualMachine",
+    "VZVirtualMachineConfiguration",
+    "block2",
+    "dispatch2",
+    "std",
+]
+optional = true
+version = "0.3.2"

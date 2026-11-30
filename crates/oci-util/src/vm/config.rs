@@ -58,7 +58,9 @@ impl GuestConfig {
 /// Build-script identity for embedding a guest into `OUT_DIR`.
 #[derive(Debug, Clone, Copy)]
 pub struct EmbedConfig {
-    /// `CARGO_PKG_NAME` override when not reading from the environment.
+    /// Product package name (`oci-builder`, …) used for release asset names,
+    /// the download cache, and the attestation check. `None` reads
+    /// `CARGO_PKG_NAME`.
     pub package: Option<&'static str>,
     /// Env var for an explicit kernel path.
     pub kernel_env: &'static str,

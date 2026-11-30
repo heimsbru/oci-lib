@@ -145,7 +145,7 @@ unsafe extern "C" {
 
 #[cfg(test)]
 mod abi_constants {
-    include!(concat!(env!("OUT_DIR"), "/abi_gen.rs"));
+    include!(concat!(env!("OUT_DIR"), "/rob_abi_gen.rs"));
 }
 
 #[cfg(test)]

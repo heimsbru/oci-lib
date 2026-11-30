@@ -54,3 +54,8 @@ cc = "1"
 # Build-dependency cfgs match the build host, which is macOS when embedding the guest.
 [target.'cfg(target_os = "macos")'.build-dependencies]
 oci-util = { path = "../oci-util", version = "0.1.11", default-features = false, features = ["guest-embed"] }
+
+[package.metadata.coalescer]
+feature = "builder"
+module = "builder"
+description = "Embed Buildah in Rust and CLI for building and pushing OCI images"

@@ -15,16 +15,18 @@ fn run() -> Result<(), String> {
     // Declare the custom cfg before any crate is compiled. Linux builds leave it unset.
     println!("cargo::rustc-check-cfg=cfg(rob_stub)");
     println!("cargo::rustc-check-cfg=cfg(rob_vm)");
-    println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=shim");
-    println!("cargo:rerun-if-changed=native");
+    // Every path hangs off the manifest directory so the `oci-lib` bundle can
+    // run this script against its own copy of the engine sources.
+    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").map_err(|e| e.to_string())?);
+    for path in ["build.rs", "shim", "native"] {
+        println!("cargo:rerun-if-changed={}", manifest.join(path).display());
+    }
     println!("cargo:rerun-if-env-changed=ROB_GO_TAGS");
     println!("cargo:rerun-if-env-changed=ROB_ALLOW_CROSS");
     println!("cargo:rerun-if-env-changed=PKG_CONFIG_PATH");
     println!("cargo:rerun-if-env-changed=CC");
     println!("cargo:rerun-if-env-changed=CGO_ENABLED");
 
-    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").map_err(|e| e.to_string())?);
     let out_dir = PathBuf::from(env::var("OUT_DIR").map_err(|e| e.to_string())?);
     let pointer_width = env::var("CARGO_CFG_TARGET_POINTER_WIDTH").unwrap_or_default();
     if pointer_width != "64" {
@@ -42,7 +44,7 @@ fn run() -> Result<(), String> {
         #[cfg(all(feature = "vm", target_os = "macos"))]
         if target_os == "macos" {
             let embed = oci_util::vm::EmbedConfig {
-                package: None,
+                package: Some("oci-builder"),
                 kernel_env: "ROB_GUEST_KERNEL",
                 initrd_env: "ROB_GUEST_INITRD",
                 cache_env: "ROB_GUEST_CACHE",
@@ -60,7 +62,7 @@ fn run() -> Result<(), String> {
                 "cargo:warning=the macOS guest can only be embedded on a macOS host; linking the stub"
             );
         }
-        compile_stub();
+        compile_stub(&manifest);
         return Ok(());
     }
 
@@ -78,15 +80,17 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
-fn compile_stub() {
+fn compile_stub(manifest: &Path) {
     let mut build = cc::Build::new();
-    build.file("native/stub.c").include("shim/include");
+    build
+        .file(manifest.join("native/stub.c"))
+        .include(manifest.join("shim/include"));
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos")
         && env::var_os("CARGO_FEATURE_VM").is_none()
     {
         build.define(
             "ROB_STUB_DETAIL",
-            "\"This build has the `vm` feature off. macOS runs the engine in a Linux VM; rebuild with default features or `--features vm`.\"",
+            "\"This build has the `vm` feature off. macOS runs the engine in a Linux VM; rebuild with the `vm` feature.\"",
         );
     }
     build.compile("robshim");
@@ -95,7 +99,7 @@ fn compile_stub() {
 
 fn emit_abi(manifest: &Path, out_dir: &Path) -> Result<(), String> {
     let compiler = env::var("CC").unwrap_or_else(|_| "cc".to_string());
-    let bin = out_dir.join("abi_size");
+    let bin = out_dir.join("rob_abi_size");
     let output = Command::new(&compiler)
         .arg("-I")
         .arg(manifest.join("shim/include"))
@@ -119,7 +123,8 @@ fn emit_abi(manifest: &Path, out_dir: &Path) -> Result<(), String> {
             String::from_utf8_lossy(&printed.stderr)
         ));
     }
-    std::fs::write(out_dir.join("abi_gen.rs"), &printed.stdout).map_err(|err| err.to_string())?;
+    std::fs::write(out_dir.join("rob_abi_gen.rs"), &printed.stdout)
+        .map_err(|err| err.to_string())?;
     Ok(())
 }
 
@@ -161,8 +166,43 @@ fn link_go_archive(
         );
     }
 
+    // Emit this link line before the c-archive so _containers_unshare resolves
+    // from librobshim.a. rob_unshare_keep is referenced from Rust so the
+    // constructor object is not dropped.
+    cc::Build::new()
+        .file(manifest.join("native/unshare_early.c"))
+        .compile("rob_unshare_early");
+
+    // Every c-archive carries a Go runtime, so the `oci-lib` bundle links all
+    // of its engines into one. It builds that archive from the tags left here.
+    match env::var_os("OCI_LIB_SHARED_SHIM") {
+        Some(dir) => std::fs::write(Path::new(&dir).join("robshim.tags"), tags.join(","))
+            .map_err(|err| format!("recording the Go build tags: {err}"))?,
+        None => build_go_archive(&go, manifest, out_dir, &tags, host, target)?,
+    }
+    println!("cargo:rustc-link-lib=pthread");
+    println!("cargo:rustc-link-lib=dl");
+    println!("cargo:rustc-link-lib=m");
+    println!("cargo:rustc-link-lib=resolv");
+    if seccomp {
+        link_pkg_config("libseccomp")?;
+    }
+    if !skip_optional && pkg_config_exists("libapparmor") {
+        link_pkg_config("libapparmor")?;
+    }
+    Ok(())
+}
+
+fn build_go_archive(
+    go: &str,
+    manifest: &Path,
+    out_dir: &Path,
+    tags: &[String],
+    host: &str,
+    target: &str,
+) -> Result<(), String> {
     let archive = out_dir.join("librobshim.a");
-    let mut cmd = Command::new(&go);
+    let mut cmd = Command::new(go);
     cmd.current_dir(manifest.join("shim"))
         .env("CGO_ENABLED", "1")
         .env("GO111MODULE", "on")
@@ -193,26 +233,8 @@ fn link_go_archive(
             String::from_utf8_lossy(&output.stderr)
         ));
     }
-
-    // Emit this link line before the c-archive so _containers_unshare resolves
-    // from librobshim.a. rob_unshare_keep is referenced from Rust so the
-    // constructor object is not dropped.
-    cc::Build::new()
-        .file("native/unshare_early.c")
-        .compile("rob_unshare_early");
-
     println!("cargo:rustc-link-search=native={}", out_dir.display());
     println!("cargo:rustc-link-lib=static:+whole-archive=robshim");
-    println!("cargo:rustc-link-lib=pthread");
-    println!("cargo:rustc-link-lib=dl");
-    println!("cargo:rustc-link-lib=m");
-    println!("cargo:rustc-link-lib=resolv");
-    if seccomp {
-        link_pkg_config("libseccomp")?;
-    }
-    if !skip_optional && pkg_config_exists("libapparmor") {
-        link_pkg_config("libapparmor")?;
-    }
     Ok(())
 }
 

@@ -15,13 +15,21 @@ pub fn embed_guest(config: &EmbedConfig, manifest: &Path, out_dir: &Path) -> Res
     println!("cargo:rerun-if-env-changed={}", config.kernel_env);
     println!("cargo:rerun-if-env-changed={}", config.initrd_env);
     println!("cargo:rerun-if-env-changed={}", config.cache_env);
-    println!("cargo:rerun-if-changed=guest/out/vmlinuz");
-    println!("cargo:rerun-if-changed=guest/out/initramfs");
-    println!("cargo:rerun-if-changed=guest/out/attestation.json");
+    for name in ["vmlinuz", "initramfs", "attestation.json"] {
+        println!(
+            "cargo:rerun-if-changed={}",
+            manifest.join("guest/out").join(name).display()
+        );
+    }
 
     let kernel_dest = out_dir.join(config.out_kernel_name);
     let initrd_dest = out_dir.join(config.out_initrd_name);
-    let package = env::var("CARGO_PKG_NAME").map_err(|e| e.to_string())?;
+    // The `oci-lib` bundle embeds a product guest under its own package name,
+    // so the product is named explicitly instead of read from the environment.
+    let package = match config.package {
+        Some(package) => package.to_string(),
+        None => env::var("CARGO_PKG_NAME").map_err(|e| e.to_string())?,
+    };
     let version = env::var("CARGO_PKG_VERSION").map_err(|e| e.to_string())?;
     let (kernel, initrd, attestation) =
         guest_sources(config, manifest, out_dir, &package, &version)?;
@@ -94,7 +102,7 @@ fn guest_sources(
         let attestation = require_local_attestation(config, &pair.0, &pair.1, package, version)?;
         return Ok((pair.0, pair.1, attestation));
     }
-    cached_guest(config, out_dir)
+    cached_guest(config, out_dir, package)
 }
 
 /// Files land in the cache only after their checksum matches, so a cached
@@ -102,6 +110,7 @@ fn guest_sources(
 fn cached_guest(
     config: &EmbedConfig,
     out_dir: &Path,
+    package: &str,
 ) -> Result<(PathBuf, PathBuf, String), String> {
     let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
     let (kernel_name, kernel_sha) = match arch.as_str() {
@@ -115,7 +124,6 @@ fn cached_guest(
         ),
         other => return Err(format!("no Linux guest kernel for target arch {other}")),
     };
-    let package = env::var("CARGO_PKG_NAME").map_err(|e| e.to_string())?;
     let version = env::var("CARGO_PKG_VERSION").map_err(|e| e.to_string())?;
     let repository = env::var("CARGO_PKG_REPOSITORY").map_err(|e| e.to_string())?;
 
@@ -157,7 +165,7 @@ fn cached_guest(
         println!("cargo:rerun-if-changed={}", path.display());
         let json = std::fs::read_to_string(&path)
             .map_err(|err| format!("reading {}: {err}", path.display()))?;
-        accept_attestation(config, &json, &kernel, &initrd, &package, &version).map_err(|err| {
+        accept_attestation(config, &json, &kernel, &initrd, package, &version).map_err(|err| {
             format!(
                 "{err}; refusing to embed a guest whose attestation does not match the downloaded files"
             )
