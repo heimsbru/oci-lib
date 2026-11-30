@@ -1,3 +1,4 @@
+.env.secret
 /target
 **/*.rs.bk
 *.pdb
@@ -18,3 +19,6 @@ crates/*/guest/out/
 crates/*/guest/cache/
 guest/out/
 guest/cache/
+
+# Python bytecode
+scripts/__pycache__/
