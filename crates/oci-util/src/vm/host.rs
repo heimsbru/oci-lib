@@ -355,16 +355,20 @@ fn connect_vsock(
         });
         match attempt {
             Ok(fd) => return Ok(fd),
-            Err(err) if err.message == "timed out waiting for the virtual machine" => {
-                return Err(VmError::new(VmErrorKind::Prerequisite, last));
-            }
+            Err(err) if err.message == "timed out waiting for the virtual machine" => break,
             Err(err) => {
                 last = err.message;
                 thread::sleep(Duration::from_millis(200));
             }
         }
     }
-    Err(VmError::new(VmErrorKind::Prerequisite, last))
+    Err(VmError::new(
+        VmErrorKind::Prerequisite,
+        format!(
+            "guest did not accept a connection on vsock port {port} within {}s; last error: {last}",
+            boot_timeout.as_secs()
+        ),
+    ))
 }
 
 fn wait_on_queue<T, F>(queue: &DispatchQueue, timeout: Duration, start: F) -> Result<T, VmError>
