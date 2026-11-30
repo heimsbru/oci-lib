@@ -9,6 +9,6 @@ description = "Standalone WASI 0.3 command runner for isolated OCI containers"
 
 [dependencies]
 anyhow = "1"
-wasmtime = { version = "=50.0.1", default-features = false, features = ["anyhow", "std", "runtime", "cranelift", "component-model-async"] }
-wasmtime-wasi = { version = "=50.0.1", default-features = false, features = ["p3"] }
+wasmtime = { version = "=51.0.0", default-features = false, features = ["anyhow", "std", "runtime", "cranelift", "component-model-async"] }
+wasmtime-wasi = { version = "=51.0.0", default-features = false, features = ["p3"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
