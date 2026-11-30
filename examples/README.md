@@ -18,7 +18,19 @@ oci-builder \
 
 On macOS, the build embeds the Linux guest into the binary. It uses `guest/out/` when present (built with `cargo xtask guest` on arm64 Linux), and otherwise downloads this version's kernel and initramfs into `~/Library/Caches/<crate>/downloads` and verifies them. `cargo run -p oci-builder --` signs the binary and can run the same command. The guest is root, uses the `vfs` driver, and does not include `runc`, so keep `--isolation chroot` and `--pull never` for this image.
 
-Podman uses its own store. The [CLI](../README.md#cli) section shows how to `push` a tag to a `docker-archive` and `podman load` it. On macOS, write that archive under `/mnt/policy` (the guest's view of the `--signature-policy` directory) so the tar remains on the Mac after the VM exits. `scratch-copy` contains only `/hello.txt`. `podman cp` writes a tar stream, and `tar -xO` prints `hello`.
+Podman uses its own store. To load an image into it, `push` the tag to a `docker-archive` with the same global flags as the build, then `podman load` that file:
+
+```bash
+oci-builder \
+  --root /tmp/rob-graph --runroot /tmp/rob-run --storage-driver vfs \
+  --signature-policy /tmp/policy.json \
+  push localhost/scratch-copy:latest \
+  docker-archive:/tmp/scratch-copy.tar:localhost/scratch-copy:latest
+
+podman load -i /tmp/scratch-copy.tar
+```
+
+On macOS, write that archive under `/mnt/policy` (the guest's view of the `--signature-policy` directory) so the tar remains on the Mac after the VM exits. `scratch-copy` contains only `/hello.txt`. `podman cp` writes a tar stream, and `tar -xO` prints `hello`.
 
 | Directory | What it exercises | Expected result |
 | --- | --- | --- |

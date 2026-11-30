@@ -1,6 +1,6 @@
 # oci-builder
 
-[![Crates.io](https://img.shields.io/crates/v/oci-builder.svg)](https://crates.io/crates/oci-builder)
+[![oci-lib on crates.io](https://img.shields.io/crates/v/oci-lib.svg)](https://crates.io/crates/oci-lib)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
 Rust library (`oci_builder`) and CLI (`oci-builder`) that embeds [Buildah](https://github.com/containers/buildah) directly in-process. There is no Buildah daemon and no `buildah` executable on `$PATH`.
@@ -15,15 +15,24 @@ Rust library (`oci_builder`) and CLI (`oci-builder`) that embeds [Buildah](https
 
 ### Add as a Library Dependency
 
+This crate is published as the `builder` module of [`oci-lib`](https://crates.io/crates/oci-lib), not under its own name:
+
 ```toml
 [dependencies]
-oci-builder = "0.1"
+# Linux
+oci-lib = { version = "0.1", features = ["builder"] }
+# macOS: add "vm" to run the engine in the embedded Linux guest
+# oci-lib = { version = "0.1", features = ["builder", "vm", "default-policy"] }
 ```
+
+Through `oci-lib` the paths below are `oci_lib::builder::…` instead of `oci_builder::…`, and `vm` and `default-policy` are opt-in rather than default. Inside this workspace, depend on `oci-builder` by path.
 
 ### Install CLI Binary
 
+The CLI is not on crates.io. Download it from a [GitHub release](https://github.com/heimsbru/oci-lib/releases) or build it from a checkout:
+
 ```bash
-cargo install oci-builder
+cargo install --path crates/oci-builder
 ```
 
 ---
@@ -47,13 +56,11 @@ fn main() -> Result<(), oci_builder::Error> {
     })?;
 
     // 3. Build an OCI container image
-    let info = builder.build(
-        BuildRequest::new("Dockerfile", ".")
-            .with_tag("localhost/app:latest")
-            .with_log(|record| {
-                eprint!("{}", record.message);
-            }),
-    )?;
+    let mut request = BuildRequest::new("Dockerfile", ".").with_log(|record| {
+        eprint!("{}", record.message);
+    });
+    request.tag = Some("localhost/app:latest".into());
+    let info = builder.build(request)?;
 
     println!("Successfully built image ID: {}", info.image_id);
 

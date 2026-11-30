@@ -1,6 +1,6 @@
 # oci-runner
 
-[![Crates.io](https://img.shields.io/crates/v/oci-runner.svg)](https://crates.io/crates/oci-runner)
+[![oci-lib on crates.io](https://img.shields.io/crates/v/oci-lib.svg)](https://crates.io/crates/oci-lib)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
 Rust library (`oci_runner`) and CLI (`oci-runner`) for running foreground containers with embedded [libcontainer](https://github.com/opencontainers/runc/tree/main/libcontainer). There is no `runc`, `crun`, or `podman` executable required on `$PATH`.
@@ -15,15 +15,24 @@ Rust library (`oci_runner`) and CLI (`oci-runner`) for running foreground contai
 
 ### Add as a Library Dependency
 
+This crate is published as the `runner` module of [`oci-lib`](https://crates.io/crates/oci-lib), not under its own name:
+
 ```toml
 [dependencies]
-oci-runner = "0.1"
+# Linux
+oci-lib = { version = "0.1", features = ["runner"] }
+# macOS: add "vm" to run the engine in the embedded Linux guest
+# oci-lib = { version = "0.1", features = ["runner", "vm"] }
 ```
+
+Through `oci-lib` the paths below are `oci_lib::runner::…` instead of `oci_runner::…`, and `vm` is opt-in rather than default. Inside this workspace, depend on `oci-runner` by path.
 
 ### Install CLI Binary
 
+The CLI is not on crates.io. Download it from a [GitHub release](https://github.com/heimsbru/oci-lib/releases) or build it from a checkout:
+
 ```bash
-cargo install oci-runner
+cargo install --path crates/oci-runner
 ```
 
 ---
