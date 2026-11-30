@@ -113,17 +113,6 @@ fn cached_guest(
     package: &str,
 ) -> Result<(PathBuf, PathBuf, String), String> {
     let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
-    let (kernel_name, kernel_sha) = match arch.as_str() {
-        "aarch64" => (
-            "kernel-arm64",
-            "a122ce7a69a77408eeef9423afd9f6915828ba74a767e3e1eace635f913e02c4",
-        ),
-        "x86_64" => (
-            "kernel-x86_64",
-            "04f18c7f3a9bc6a26c601b472a7b95fd5e69f3cbbdc06622f731d7529aecf165",
-        ),
-        other => return Err(format!("no Linux guest kernel for target arch {other}")),
-    };
     let version = env::var("CARGO_PKG_VERSION").map_err(|e| e.to_string())?;
     let repository = env::var("CARGO_PKG_REPOSITORY").map_err(|e| e.to_string())?;
 
@@ -141,15 +130,18 @@ fn cached_guest(
     let kernel = dir.join("vmlinuz");
     let initrd = dir.join("initramfs");
 
-    if !kernel.is_file() {
-        let url =
-            format!("https://github.com/arcboxlabs/kernel/releases/download/v0.0.25/{kernel_name}");
-        download(&url, &kernel, kernel_sha)?;
-    }
     let release = format!(
         "{}/releases/download/v{version}",
         repository.trim_end_matches('/')
     );
+    // The kernel comes from the same release as the initramfs: a release
+    // builds its guests on whichever kernel it embeds, and the attestation
+    // records that kernel's hash.
+    if !kernel.is_file() {
+        let asset = format!("{package}-v{version}-{arch}-vmlinuz");
+        let sha = release_asset_sha(&release, &dir, &asset)?;
+        download(&format!("{release}/{asset}"), &kernel, &sha)?;
+    }
     if !initrd.is_file() {
         let asset = format!("{package}-v{version}-{arch}-initramfs");
         let sha = release_asset_sha(&release, &dir, &asset)?;
