@@ -8,7 +8,7 @@ The supported Buildah pin is the `go.podman.io/buildah` version required by `cra
 
 ## Reporting a vulnerability
 
-Report vulnerabilities privately through [GitHub private vulnerability reporting](https://github.com/geoffsee/oci-builder/security/advisories/new).
+Report vulnerabilities privately through [GitHub private vulnerability reporting](https://github.com/heimsbru/oci-lib/security/advisories/new).
 
 Include:
 
