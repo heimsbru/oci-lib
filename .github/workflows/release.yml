@@ -354,3 +354,44 @@ jobs:
           else
             gh release create "$tag" --title "$tag" --notes-file "$notes" packages/*
           fi
+
+  # Trusted publishing: the crates.io settings of `oci-lib` trust this
+  # repository's release.yml. rust-lang/crates-io-auth-action exchanges the
+  # job's OIDC token for a short-lived publish token, so no API token lives
+  # in GitHub secrets. It runs after the GitHub release because `oci-lib`
+  # built with `vm` downloads that release's guest assets.
+  publish-crate:
+    name: publish oci-lib to crates.io
+    needs: github-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt
+          rustup default stable
+      - name: Require the tag to match the crate version
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$tag" = "$GITHUB_REF_NAME" ]; then
+            echo "ref ${GITHUB_REF_NAME} is not a v* tag" >&2
+            exit 1
+          fi
+          version=$(cargo metadata --format-version 1 --no-deps --locked \
+            | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "oci-lib"))')
+          if [ "$version" != "$tag" ]; then
+            echo "oci-lib is ${version}, tag is v${tag}" >&2
+            exit 1
+          fi
+      - name: Require crates/oci-lib to match the workspace crates
+        run: cargo xtask coalesce --check
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: bash .github/workflows/publish-crate.sh oci-lib
