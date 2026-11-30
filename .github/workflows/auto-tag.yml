@@ -133,9 +133,11 @@ jobs:
 
           lock_path = Path("Cargo.lock")
           parts = lock_path.read_text().split("[[package]]\n")
-          # Internal workspace crates inherit this version too, even though
-          # they are not separate publication targets.
-          names = {"oci-builder", "oci-runner", "oci-cri", "oci-util"}
+          # Every workspace crate that inherits workspace.package.version
+          # (oci-lib, oci-wasip3, and the internal crates) is a local package
+          # in Cargo.lock at the current version. Bump all of them, so
+          # --locked builds keep working; these must always be among them.
+          names = {"oci-builder", "oci-runner", "oci-cri", "oci-util", "oci-lib"}
           found = set()
           out = [parts[0]]
           for part in parts[1:]:
@@ -147,19 +149,14 @@ jobs:
                       name = line.split('"')[1]
                   elif line.startswith("source = "):
                       has_source = True
-              if name in names and not has_source:
-                  replaced = False
+              if not has_source:
                   for i, line in enumerate(block_lines):
-                      if line.startswith("version = "):
-                          if line != f'version = "{current}"\n':
-                              sys.exit(f"{name} lock version is {line!r}")
+                      if line == f'version = "{current}"\n':
                           block_lines[i] = f'version = "{nxt}"\n'
-                          replaced = True
+                          found.add(name)
                           break
-                  if not replaced:
-                      sys.exit(f"{name} has no version in Cargo.lock")
-                  found.add(name)
               out.append("".join(block_lines))
+          print(f"bumped in Cargo.lock: {sorted(found)}")
           missing = names - found
           if missing:
               sys.exit(f"missing lock packages: {sorted(missing)}")
