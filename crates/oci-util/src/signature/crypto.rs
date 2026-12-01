@@ -82,14 +82,14 @@ impl Algorithm {
 }
 
 pub(crate) enum PrivateKey {
-    Rsa(rsa::RsaPrivateKey),
+    Rsa(rsa::PrivateKey),
     P256(p256::ecdsa::SigningKey),
     P384(p384::ecdsa::SigningKey),
     P521(p521::ecdsa::SigningKey),
 }
 
 pub(crate) enum PublicKey {
-    Rsa(rsa::RsaPublicKey),
+    Rsa(rsa::PublicKey),
     P256(p256::ecdsa::VerifyingKey),
     P384(p384::ecdsa::VerifyingKey),
     P521(p521::ecdsa::VerifyingKey),
@@ -99,7 +99,7 @@ impl PrivateKey {
     pub(crate) fn from_pkcs8(der: &[u8]) -> Result<Self, SignatureError> {
         {
             use rsa::pkcs8::DecodePrivateKey;
-            if let Ok(key) = rsa::RsaPrivateKey::from_pkcs8_der(der) {
+            if let Ok(key) = rsa::PrivateKey::from_pkcs8_der(der) {
                 return Ok(Self::Rsa(key));
             }
         }
@@ -129,7 +129,7 @@ impl PrivateKey {
 
     pub(crate) fn public_key(&self) -> PublicKey {
         match self {
-            Self::Rsa(key) => PublicKey::Rsa(rsa::RsaPublicKey::from(key)),
+            Self::Rsa(key) => PublicKey::Rsa(rsa::PublicKey::from(key)),
             Self::P256(key) => PublicKey::P256(*key.verifying_key()),
             Self::P384(key) => PublicKey::P384(*key.verifying_key()),
             Self::P521(key) => PublicKey::P521(*key.verifying_key()),
@@ -138,7 +138,7 @@ impl PrivateKey {
 
     pub(crate) fn sign(&self, message: &[u8]) -> Result<Vec<u8>, SignatureError> {
         match self {
-            Self::Rsa(key) => match algorithm_for_rsa_bits(key.n().bits())? {
+            Self::Rsa(key) => match algorithm_for_rsa_bits(key.n().bit_width())? {
                 Algorithm::Ps256 => rsa_sign_sha256(key, message),
                 Algorithm::Ps384 => rsa_sign_sha384(key, message),
                 Algorithm::Ps512 => rsa_sign_sha512(key, message),
@@ -154,7 +154,7 @@ impl PrivateKey {
 impl PublicKey {
     pub(crate) fn algorithm(&self) -> Result<Algorithm, SignatureError> {
         match self {
-            Self::Rsa(key) => algorithm_for_rsa_bits(key.n().bits()),
+            Self::Rsa(key) => algorithm_for_rsa_bits(key.n().bit_width()),
             Self::P256(_) => Ok(Algorithm::Es256),
             Self::P384(_) => Ok(Algorithm::Es384),
             Self::P521(_) => Ok(Algorithm::Es512),
@@ -211,9 +211,10 @@ pub(crate) fn public_key_from_cert(
     })?;
     match parsed {
         x509_parser::public_key::PublicKey::RSA(key) => {
-            let modulus = rsa::BigUint::from_bytes_be(key.modulus);
-            let exponent = rsa::BigUint::from_bytes_be(key.exponent);
-            let public = rsa::RsaPublicKey::new(modulus, exponent).map_err(|_| {
+            // Public values, so decoding may depend on their size.
+            let modulus = rsa::BoxedUint::from_be_slice_vartime(key.modulus);
+            let exponent = rsa::BoxedUint::from_be_slice_vartime(key.exponent);
+            let public = rsa::PublicKey::new(modulus, exponent).map_err(|_| {
                 SignatureError::new(ErrorKind::Certificate, "RSA public key is not valid")
             })?;
             Ok(PublicKey::Rsa(public))
@@ -328,7 +329,7 @@ pub(crate) fn verify_cert_signature(
     }
 }
 
-fn algorithm_for_rsa_bits(bits: usize) -> Result<Algorithm, SignatureError> {
+fn algorithm_for_rsa_bits(bits: u32) -> Result<Algorithm, SignatureError> {
     match bits {
         2048 => Ok(Algorithm::Ps256),
         3072 => Ok(Algorithm::Ps384),
@@ -348,7 +349,7 @@ fn signature_failed() -> SignatureError {
     SignatureError::new(ErrorKind::Signature, "signature verification failed")
 }
 
-fn rsa_issuer(key: &PublicKey) -> Result<&rsa::RsaPublicKey, SignatureError> {
+fn rsa_issuer(key: &PublicKey) -> Result<&rsa::PublicKey, SignatureError> {
     match key {
         PublicKey::Rsa(key) => Ok(key),
         _ => Err(SignatureError::new(
@@ -358,38 +359,38 @@ fn rsa_issuer(key: &PublicKey) -> Result<&rsa::RsaPublicKey, SignatureError> {
     }
 }
 
-fn rsa_sign_sha256(key: &rsa::RsaPrivateKey, message: &[u8]) -> Result<Vec<u8>, SignatureError> {
-    use rsa::signature::{RandomizedSigner, SignatureEncoding};
+fn rsa_sign_sha256(key: &rsa::PrivateKey, message: &[u8]) -> Result<Vec<u8>, SignatureError> {
+    use rsa::signature::{SignatureEncoding, Signer};
+    // The salt and the blinding factor come from the system RNG.
     let signer = rsa::pss::SigningKey::<Sha256>::new(key.clone());
-    let mut rng = rsa::rand_core::OsRng;
     let signature = signer
-        .try_sign_with_rng(&mut rng, message)
+        .try_sign(message)
         .map_err(|_| SignatureError::new(ErrorKind::Signature, "RSA-PSS signing failed"))?;
     Ok(signature.to_vec())
 }
 
-fn rsa_sign_sha384(key: &rsa::RsaPrivateKey, message: &[u8]) -> Result<Vec<u8>, SignatureError> {
-    use rsa::signature::{RandomizedSigner, SignatureEncoding};
+fn rsa_sign_sha384(key: &rsa::PrivateKey, message: &[u8]) -> Result<Vec<u8>, SignatureError> {
+    use rsa::signature::{SignatureEncoding, Signer};
+    // The salt and the blinding factor come from the system RNG.
     let signer = rsa::pss::SigningKey::<Sha384>::new(key.clone());
-    let mut rng = rsa::rand_core::OsRng;
     let signature = signer
-        .try_sign_with_rng(&mut rng, message)
+        .try_sign(message)
         .map_err(|_| SignatureError::new(ErrorKind::Signature, "RSA-PSS signing failed"))?;
     Ok(signature.to_vec())
 }
 
-fn rsa_sign_sha512(key: &rsa::RsaPrivateKey, message: &[u8]) -> Result<Vec<u8>, SignatureError> {
-    use rsa::signature::{RandomizedSigner, SignatureEncoding};
+fn rsa_sign_sha512(key: &rsa::PrivateKey, message: &[u8]) -> Result<Vec<u8>, SignatureError> {
+    use rsa::signature::{SignatureEncoding, Signer};
+    // The salt and the blinding factor come from the system RNG.
     let signer = rsa::pss::SigningKey::<Sha512>::new(key.clone());
-    let mut rng = rsa::rand_core::OsRng;
     let signature = signer
-        .try_sign_with_rng(&mut rng, message)
+        .try_sign(message)
         .map_err(|_| SignatureError::new(ErrorKind::Signature, "RSA-PSS signing failed"))?;
     Ok(signature.to_vec())
 }
 
 fn rsa_verify_sha256(
-    key: &rsa::RsaPublicKey,
+    key: &rsa::PublicKey,
     message: &[u8],
     signature: &[u8],
 ) -> Result<(), SignatureError> {
@@ -402,7 +403,7 @@ fn rsa_verify_sha256(
 }
 
 fn rsa_verify_sha384(
-    key: &rsa::RsaPublicKey,
+    key: &rsa::PublicKey,
     message: &[u8],
     signature: &[u8],
 ) -> Result<(), SignatureError> {
@@ -415,7 +416,7 @@ fn rsa_verify_sha384(
 }
 
 fn rsa_verify_sha512(
-    key: &rsa::RsaPublicKey,
+    key: &rsa::PublicKey,
     message: &[u8],
     signature: &[u8],
 ) -> Result<(), SignatureError> {

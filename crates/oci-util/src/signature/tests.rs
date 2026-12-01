@@ -367,3 +367,13 @@ fn rsa_rejects_altered_signatures_messages_and_keys() {
         }
     }
 }
+
+#[test]
+fn sha256_helpers_match_the_fips_180_abc_vector() {
+    let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    assert_eq!(
+        super::manifest::sha256_digest(b"abc"),
+        format!("sha256:{digest}")
+    );
+    assert!(super::manifest::certificate_sha256_thumbprint(b"abc").eq_ignore_ascii_case(digest));
+}

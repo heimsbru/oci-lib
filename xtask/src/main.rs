@@ -721,6 +721,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sha256_matches_the_fips_180_abc_vector() {
+        assert_eq!(
+            sha256_bytes(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
     fn extracts_cni_members_with_and_without_dot_prefix() {
         let dir = env::temp_dir().join(format!("xtask-cni-{}", std::process::id()));
         let source = dir.join("source");
