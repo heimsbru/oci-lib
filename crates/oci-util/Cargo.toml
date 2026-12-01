@@ -88,7 +88,7 @@ objc2-virtualization = { optional = true, version = "0.3.2", default-features = 
 ] }
 
 [dev-dependencies]
-rcgen = "0.13"
+rcgen = "0.14"
 time = "0.3"
 
 [package.metadata.coalescer]
