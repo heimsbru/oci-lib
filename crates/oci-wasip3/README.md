@@ -1,6 +1,6 @@
 # WASI 0.3 commands in oci-cri
 
-`oci-wasip3` is a separate executable using Wasmtime 50.0.1. It accepts a component
+`oci-wasip3` is a separate executable using Wasmtime 51.0.0. It accepts a component
 path followed by arguments. It hosts `wasi:cli/run@0.3.0` only: core modules,
 Preview 1, Preview 2 and incoming HTTP handlers are unsupported. Wasmtime is not
 linked into oci-cri. No containerd daemon or Youki library is needed.
