@@ -506,10 +506,10 @@ fn discover_host_vulkan(config: &Config) -> Option<HostVulkanSource> {
         }
     }
     let mut candidates = Vec::new();
-    if let Some(explicit) = std::env::var_os("RYD_VIRGL_SERVER") {
-        if !explicit.is_empty() {
-            candidates.push(PathBuf::from(explicit));
-        }
+    if let Some(explicit) = std::env::var_os("RYD_VIRGL_SERVER")
+        && !explicit.is_empty()
+    {
+        candidates.push(PathBuf::from(explicit));
     }
     for share in &config.host_shares {
         candidates.push(share.join("addons/vulkan/virgl_test_server"));

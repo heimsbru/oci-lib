@@ -86,7 +86,7 @@ mod tests {
                 .contains("not a CA")
         );
         let mut mixed = test_ca();
-        mixed.extend(leaf.key_pair.serialize_pem().bytes());
+        mixed.extend(leaf.signing_key.serialize_pem().bytes());
         assert!(validate(&mixed).unwrap_err().contains("PRIVATE KEY"));
         let mut truncated = test_ca();
         truncated.extend_from_slice(b"-----BEGIN CERTIFICATE-----\n");

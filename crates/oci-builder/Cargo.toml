@@ -5,7 +5,6 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "Embed Buildah in Rust and CLI for building and pushing OCI images"
 readme = "README.md"
 

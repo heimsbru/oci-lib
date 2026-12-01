@@ -77,13 +77,13 @@ pub fn parse_referrers_index(bytes: &[u8]) -> Result<ReferrersIndex, SignatureEr
             "referrers index schemaVersion must be 2",
         ));
     }
-    if let Some(media_type) = &index.media_type {
-        if media_type != OCI_INDEX_MEDIA_TYPE {
-            return Err(SignatureError::new(
-                ErrorKind::Referrers,
-                "referrers index mediaType is not an OCI image index",
-            ));
-        }
+    if let Some(media_type) = &index.media_type
+        && media_type != OCI_INDEX_MEDIA_TYPE
+    {
+        return Err(SignatureError::new(
+            ErrorKind::Referrers,
+            "referrers index mediaType is not an OCI image index",
+        ));
     }
     for manifest in &index.manifests {
         if manifest.media_type.is_empty() {

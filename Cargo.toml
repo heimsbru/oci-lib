@@ -6,9 +6,8 @@ members = ["crates/oci-builder", "crates/oci-runner", "crates/oci-util", "crates
 version = "0.1.19"
 edition = "2024"
 license = "Apache-2.0"
-rust-version = "1.85"
+rust-version = "1.88"
 repository = "https://github.com/heimsbru/oci-lib"
-homepage = "https://github.com/heimsbru/oci-lib"
 
 [profile.release]
 lto = "thin"

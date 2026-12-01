@@ -116,18 +116,17 @@ impl Registry {
         let response = request
             .call()
             .map_err(|err| http_error("registry GET failed", err))?;
-        if response.status().as_u16() == 401 {
-            if let Some(challenge) = response
+        if response.status().as_u16() == 401
+            && let Some(challenge) = response
                 .headers()
                 .get("www-authenticate")
                 .and_then(|v| v.to_str().ok())
-            {
-                let token = self.bearer_token(challenge)?;
-                let retry = self.agent.get(url).header("Accept", "application/vnd.oci.image.manifest.v1+json, application/vnd.oci.image.index.v1+json, application/json").header("Authorization", token);
-                return retry
-                    .call()
-                    .map_err(|err| http_error("registry GET failed", err));
-            }
+        {
+            let token = self.bearer_token(challenge)?;
+            let retry = self.agent.get(url).header("Accept", "application/vnd.oci.image.manifest.v1+json, application/vnd.oci.image.index.v1+json, application/json").header("Authorization", token);
+            return retry
+                .call()
+                .map_err(|err| http_error("registry GET failed", err));
         }
         Ok(response)
     }
@@ -218,21 +217,20 @@ impl Registry {
         let mut response = request
             .send(body)
             .map_err(|err| http_error("registry PUT failed", err))?;
-        if response.status().as_u16() == 401 {
-            if let Some(challenge) = response
+        if response.status().as_u16() == 401
+            && let Some(challenge) = response
                 .headers()
                 .get("www-authenticate")
                 .and_then(|v| v.to_str().ok())
-            {
-                let token = self.bearer_token(challenge)?;
-                response = self
-                    .request("PUT", url)
-                    .header("Authorization", token)
-                    .header("Content-Type", content_type)
-                    .header("Content-Length", body.len().to_string())
-                    .send(body)
-                    .map_err(|err| http_error("registry PUT failed", err))?;
-            }
+        {
+            let token = self.bearer_token(challenge)?;
+            response = self
+                .request("PUT", url)
+                .header("Authorization", token)
+                .header("Content-Type", content_type)
+                .header("Content-Length", body.len().to_string())
+                .send(body)
+                .map_err(|err| http_error("registry PUT failed", err))?;
         }
         if !(200..300).contains(&response.status().as_u16()) {
             return Err(Error::new(
@@ -249,19 +247,18 @@ impl Registry {
             .request("POST", &self.url("blobs/uploads/"))
             .send_empty()
             .map_err(|err| http_error("cannot start registry blob upload", err))?;
-        if response.status().as_u16() == 401 {
-            if let Some(challenge) = response
+        if response.status().as_u16() == 401
+            && let Some(challenge) = response
                 .headers()
                 .get("www-authenticate")
                 .and_then(|v| v.to_str().ok())
-            {
-                let token = self.bearer_token(challenge)?;
-                response = self
-                    .request("POST", &self.url("blobs/uploads/"))
-                    .header("Authorization", token)
-                    .send_empty()
-                    .map_err(|err| http_error("cannot start registry blob upload", err))?;
-            }
+        {
+            let token = self.bearer_token(challenge)?;
+            response = self
+                .request("POST", &self.url("blobs/uploads/"))
+                .header("Authorization", token)
+                .send_empty()
+                .map_err(|err| http_error("cannot start registry blob upload", err))?;
         }
         let location = response
             .headers()

@@ -100,13 +100,13 @@ impl SignatureManifest {
                 "signature manifest mediaType must be application/vnd.oci.image.manifest.v1+json",
             ));
         }
-        if let Some(artifact_type) = &self.artifact_type {
-            if artifact_type != SIGNATURE_ARTIFACT_TYPE {
-                return Err(SignatureError::new(
-                    ErrorKind::Manifest,
-                    "signature manifest artifactType is not a Notary signature",
-                ));
-            }
+        if let Some(artifact_type) = &self.artifact_type
+            && artifact_type != SIGNATURE_ARTIFACT_TYPE
+        {
+            return Err(SignatureError::new(
+                ErrorKind::Manifest,
+                "signature manifest artifactType is not a Notary signature",
+            ));
         }
         self.config.validate().map_err(manifest_error)?;
         if self.config.media_type != SIGNATURE_CONFIG_MEDIA_TYPE {

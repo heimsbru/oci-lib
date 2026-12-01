@@ -274,10 +274,10 @@ fn invoke(
             .get("cniVersion")
             .cloned()
             .unwrap_or_else(|| serde_json::json!("1.0.0"));
-        if !result.is_empty() {
-            if let Ok(prev) = serde_json::from_slice::<Value>(&result) {
-                input["prevResult"] = prev;
-            }
+        if !result.is_empty()
+            && let Ok(prev) = serde_json::from_slice::<Value>(&result)
+        {
+            input["prevResult"] = prev;
         }
         let mut child = Command::new(&bin)
             .env("CNI_COMMAND", command)
