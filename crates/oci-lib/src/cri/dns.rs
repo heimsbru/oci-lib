@@ -74,10 +74,10 @@ impl Resolver {
 
 impl Drop for Resolver {
     fn drop(&mut self) {
-        if !self.committed {
-            if let Some(path) = &self.path {
-                let _ = std::fs::remove_file(path);
-            }
+        if !self.committed
+            && let Some(path) = &self.path
+        {
+            let _ = std::fs::remove_file(path);
         }
     }
 }

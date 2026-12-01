@@ -202,11 +202,11 @@ async fn cri_lifecycle_end_to_end() {
             ContainerState::ContainerRunning as i32
         );
         let log_path = dir.path().join("logs/app/0.log");
-        if let Ok(text) = std::fs::read_to_string(&log_path) {
-            if text.contains("hello-from-container") {
-                log_text = text;
-                break;
-            }
+        if let Ok(text) = std::fs::read_to_string(&log_path)
+            && text.contains("hello-from-container")
+        {
+            log_text = text;
+            break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }

@@ -293,11 +293,11 @@ impl Engine for FakeEngine {
     fn container_state(&self, id: &str) -> Result<EngineState> {
         let container = self.container(id)?;
         let mut guard = container.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(child) = guard.child.as_mut() {
-            if let Ok(Some(status)) = child.try_wait() {
-                guard.exit_code = status.code().unwrap_or(-1);
-                guard.status = "stopped".to_string();
-            }
+        if let Some(child) = guard.child.as_mut()
+            && let Ok(Some(status)) = child.try_wait()
+        {
+            guard.exit_code = status.code().unwrap_or(-1);
+            guard.status = "stopped".to_string();
         }
         Ok(EngineState {
             status: guard.status.clone(),

@@ -201,14 +201,13 @@ fn authenticate(parsed: &ParsedSignature, input: &VerifyInput<'_>) -> Result<(),
             if !store.starts_with(prefix) {
                 continue;
             }
-            if let Some(anchors) = input.trust_anchors.get(store) {
-                if anchors
+            if let Some(anchors) = input.trust_anchors.get(store)
+                && anchors
                     .iter()
                     .any(|anchor| anchor.as_slice() == root.as_slice())
-                {
-                    matched = true;
-                    break;
-                }
+            {
+                matched = true;
+                break;
             }
         }
     }
@@ -234,13 +233,13 @@ fn authenticate(parsed: &ParsedSignature, input: &VerifyInput<'_>) -> Result<(),
 }
 
 fn check_expiry(parsed: &ParsedSignature, verify_at: i64) -> Result<(), SignatureError> {
-    if let Some(expiry) = parsed.expiry {
-        if verify_at >= expiry {
-            return Err(SignatureError::new(
-                ErrorKind::Certificate,
-                "signature expiry time has passed",
-            ));
-        }
+    if let Some(expiry) = parsed.expiry
+        && verify_at >= expiry
+    {
+        return Err(SignatureError::new(
+            ErrorKind::Certificate,
+            "signature expiry time has passed",
+        ));
     }
     Ok(())
 }
@@ -309,13 +308,13 @@ fn artifact_matches(expected: &Descriptor, actual: &Descriptor) -> Result<(), Si
             "payload targetArtifact does not match the expected artifact",
         ));
     }
-    if let Some(expected_type) = &expected.artifact_type {
-        if actual.artifact_type.as_ref() != Some(expected_type) {
-            return Err(SignatureError::new(
-                ErrorKind::Payload,
-                "payload targetArtifact artifactType does not match",
-            ));
-        }
+    if let Some(expected_type) = &expected.artifact_type
+        && actual.artifact_type.as_ref() != Some(expected_type)
+    {
+        return Err(SignatureError::new(
+            ErrorKind::Payload,
+            "payload targetArtifact artifactType does not match",
+        ));
     }
     if let Some(expected_annotations) = &expected.annotations {
         for (key, value) in expected_annotations {
