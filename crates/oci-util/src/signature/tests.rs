@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use base64::Engine;
-use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, KeyPair, KeyUsagePurpose};
+use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, KeyUsagePurpose};
 use time::OffsetDateTime;
 
 use super::crypto::{
@@ -56,7 +56,8 @@ fn issue(not_before: i64, not_after: i64) -> Issued {
     leaf_params
         .distinguished_name
         .push(DnType::CommonName, "Test Leaf");
-    let leaf = leaf_params.signed_by(&leaf_key, &ca, &ca_key).unwrap();
+    let issuer = Issuer::from_params(&ca_params, &ca_key);
+    let leaf = leaf_params.signed_by(&leaf_key, &issuer).unwrap();
     Issued {
         pkcs8: leaf_key.serialize_der(),
         chain: vec![leaf.der().to_vec(), ca.der().to_vec()],
