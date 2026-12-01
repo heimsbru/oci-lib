@@ -6,6 +6,9 @@ use base64::Engine;
 use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, KeyPair, KeyUsagePurpose};
 use time::OffsetDateTime;
 
+use super::crypto::{
+    Algorithm, PrivateKey, parse_cert, public_key_from_cert, verify_cert_signature,
+};
 use super::manifest::{
     JWS_MEDIA_TYPE, SIGNATURE_ARTIFACT_TYPE, THUMBPRINT_ANNOTATION, signature_manifest,
 };
@@ -280,4 +283,87 @@ fn policy_without_wildcard() -> TrustPolicyStatement {
     let mut statement = policy();
     statement.trusted_identities = Some(vec!["x509.subject:C=US,ST=CA,O=Other".into()]);
     statement
+}
+
+/// Modulus bits, algorithm, PKCS#8 key, self-signed certificate, PSS signature.
+type RsaVector = (
+    usize,
+    Algorithm,
+    &'static [u8],
+    &'static [u8],
+    &'static [u8],
+);
+
+/// Made by OpenSSL; see `testdata/README.md`.
+const RSA_VECTORS: [RsaVector; 3] = [
+    (
+        2048,
+        Algorithm::Ps256,
+        include_bytes!("testdata/rsa2048.pkcs8.der"),
+        include_bytes!("testdata/rsa2048.cert.der"),
+        include_bytes!("testdata/rsa2048.pss.sig"),
+    ),
+    (
+        3072,
+        Algorithm::Ps384,
+        include_bytes!("testdata/rsa3072.pkcs8.der"),
+        include_bytes!("testdata/rsa3072.cert.der"),
+        include_bytes!("testdata/rsa3072.pss.sig"),
+    ),
+    (
+        4096,
+        Algorithm::Ps512,
+        include_bytes!("testdata/rsa4096.pkcs8.der"),
+        include_bytes!("testdata/rsa4096.cert.der"),
+        include_bytes!("testdata/rsa4096.pss.sig"),
+    ),
+];
+const RSA_MESSAGE: &[u8] = include_bytes!("testdata/message.txt");
+
+#[test]
+fn rsa_keys_interoperate_with_openssl_signatures() {
+    for (bits, algorithm, key, cert, pss) in RSA_VECTORS {
+        let cert = parse_cert(cert).unwrap();
+        let public = public_key_from_cert(&cert).unwrap();
+        assert_eq!(public.algorithm().unwrap(), algorithm, "rsa{bits}");
+
+        // The certificate is self-signed with PKCS#1 v1.5.
+        verify_cert_signature(&cert, &public).unwrap();
+        public.verify(algorithm, RSA_MESSAGE, pss).unwrap();
+
+        let private = PrivateKey::from_pkcs8(key).unwrap();
+        assert!(private.public_key().matches(&public), "rsa{bits}");
+        let ours = private.sign(RSA_MESSAGE).unwrap();
+        assert_eq!(ours.len(), bits / 8);
+        public.verify(algorithm, RSA_MESSAGE, &ours).unwrap();
+    }
+}
+
+#[test]
+fn rsa_rejects_altered_signatures_messages_and_keys() {
+    for (bits, algorithm, _, cert, pss) in RSA_VECTORS {
+        let cert = parse_cert(cert).unwrap();
+        let public = public_key_from_cert(&cert).unwrap();
+
+        let mut altered = pss.to_vec();
+        *altered.last_mut().unwrap() ^= 1;
+        assert!(public.verify(algorithm, RSA_MESSAGE, &altered).is_err());
+        assert!(public.verify(algorithm, b"another message", pss).is_err());
+        assert!(
+            public
+                .verify(algorithm, RSA_MESSAGE, &pss[..pss.len() - 1])
+                .is_err()
+        );
+
+        // Another size's key verifies neither the signature nor the certificate.
+        for (other_bits, _, _, other_cert, _) in RSA_VECTORS {
+            if other_bits == bits {
+                continue;
+            }
+            let other_cert = parse_cert(other_cert).unwrap();
+            let other = public_key_from_cert(&other_cert).unwrap();
+            assert!(other.verify(algorithm, RSA_MESSAGE, pss).is_err());
+            assert!(verify_cert_signature(&cert, &other).is_err());
+        }
+    }
 }
