@@ -115,7 +115,7 @@ version = "0.1"
 
 [dependencies.toml]
 optional = true
-version = "0.9.6"
+version = "1.2.3"
 
 [dependencies.tonic]
 optional = true
