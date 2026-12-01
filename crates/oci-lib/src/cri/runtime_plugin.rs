@@ -146,10 +146,10 @@ pub(crate) fn resolve<'a>(config: &'a Config, handler: &str) -> Result<ResolvedH
     if handler.is_empty() {
         return Ok(ResolvedHandler::Native);
     }
-    if handler == crate::cri::vulkan::RUNTIME_HANDLER_VULKAN {
-        if let Some(backend) = &config.vulkan {
-            return Ok(ResolvedHandler::Vulkan(backend));
-        }
+    if handler == crate::cri::vulkan::RUNTIME_HANDLER_VULKAN
+        && let Some(backend) = &config.vulkan
+    {
+        return Ok(ResolvedHandler::Vulkan(backend));
     }
     config
         .runtimes

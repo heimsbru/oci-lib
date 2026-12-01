@@ -62,13 +62,13 @@ fn string_field(json: &str, key: &str) -> Result<String, String> {
     while let Some(pos) = rest.find('"') {
         let (text, after) = parse_json_string(&rest[pos..])?;
         let trimmed = after.trim_start();
-        if text == key {
-            if let Some(value) = trimmed.strip_prefix(':') {
-                let value = value.trim_start();
-                let (parsed, _) = parse_json_string(value)
-                    .map_err(|_| format!("attestation field {key} is not a string"))?;
-                return Ok(parsed);
-            }
+        if text == key
+            && let Some(value) = trimmed.strip_prefix(':')
+        {
+            let value = value.trim_start();
+            let (parsed, _) = parse_json_string(value)
+                .map_err(|_| format!("attestation field {key} is not a string"))?;
+            return Ok(parsed);
         }
         rest = after;
     }
@@ -82,13 +82,13 @@ fn member_paths(json: &str) -> Result<Vec<String>, String> {
     while let Some(pos) = rest.find('"') {
         let (text, after) = parse_json_string(&rest[pos..])?;
         let trimmed = after.trim_start();
-        if text == "path" {
-            if let Some(value) = trimmed.strip_prefix(':') {
-                let value = value.trim_start();
-                let (path, _) = parse_json_string(value)
-                    .map_err(|_| "attestation member path is not a string".to_string())?;
-                paths.push(path);
-            }
+        if text == "path"
+            && let Some(value) = trimmed.strip_prefix(':')
+        {
+            let value = value.trim_start();
+            let (path, _) = parse_json_string(value)
+                .map_err(|_| "attestation member path is not a string".to_string())?;
+            paths.push(path);
         }
         rest = after;
     }
@@ -100,10 +100,10 @@ fn members_interior(json: &str) -> Result<&str, String> {
     while let Some(pos) = rest.find('"') {
         let (text, after) = parse_json_string(&rest[pos..])?;
         let trimmed = after.trim_start();
-        if text == "members" {
-            if let Some(value) = trimmed.strip_prefix(':') {
-                return array_interior(value);
-            }
+        if text == "members"
+            && let Some(value) = trimmed.strip_prefix(':')
+        {
+            return array_interior(value);
         }
         rest = after;
     }

@@ -72,14 +72,14 @@ pub struct ShareRequest<'a> {
 
 /// Plan virtiofs exports for a builder-style share request.
 pub fn plan_shares(request: ShareRequest<'_>) -> Result<Vec<Export>, String> {
-    if let (Some(dockerfile), Some(context)) = (request.dockerfile, request.context) {
-        if !dockerfile.starts_with(context) {
-            return Err(format!(
-                "dockerfile {} is outside the build context {}",
-                dockerfile.display(),
-                context.display()
-            ));
-        }
+    if let (Some(dockerfile), Some(context)) = (request.dockerfile, request.context)
+        && !dockerfile.starts_with(context)
+    {
+        return Err(format!(
+            "dockerfile {} is outside the build context {}",
+            dockerfile.display(),
+            context.display()
+        ));
     }
     let mut exports = Vec::new();
     if let Some(context) = request.context {

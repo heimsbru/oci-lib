@@ -47,13 +47,13 @@ impl Descriptor {
                 "descriptor size is negative",
             ));
         }
-        if let Some(artifact_type) = &self.artifact_type {
-            if artifact_type.is_empty() {
-                return Err(SignatureError::new(
-                    ErrorKind::Payload,
-                    "descriptor artifactType is empty",
-                ));
-            }
+        if let Some(artifact_type) = &self.artifact_type
+            && artifact_type.is_empty()
+        {
+            return Err(SignatureError::new(
+                ErrorKind::Payload,
+                "descriptor artifactType is empty",
+            ));
         }
         if let Some(annotations) = &self.annotations {
             for key in annotations.keys() {
@@ -121,13 +121,13 @@ pub(crate) fn validate_digest(digest: &str) -> Result<(), SignatureError> {
         "sha512" => Some(128),
         _ => None,
     };
-    if let Some(length) = expected {
-        if hex.len() != length {
-            return Err(SignatureError::new(
-                ErrorKind::Payload,
-                format!("descriptor digest length does not match {algorithm}"),
-            ));
-        }
+    if let Some(length) = expected
+        && hex.len() != length
+    {
+        return Err(SignatureError::new(
+            ErrorKind::Payload,
+            format!("descriptor digest length does not match {algorithm}"),
+        ));
     }
     Ok(())
 }

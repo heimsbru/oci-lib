@@ -413,13 +413,13 @@ fn validate_verification(verification: &SignatureVerification) -> Result<(), Sig
     check_log_or_enforce("authenticity", override_actions.authenticity)?;
     check_log_or_enforce("authenticTimestamp", override_actions.authentic_timestamp)?;
     check_log_or_enforce("expiry", override_actions.expiry)?;
-    if let Some(action) = override_actions.revocation {
-        if !matches!(
+    if let Some(action) = override_actions.revocation
+        && !matches!(
             action,
             ValidationAction::Enforce | ValidationAction::Log | ValidationAction::Skip
-        ) {
-            return Err(policy_error("revocation action is not understood"));
-        }
+        )
+    {
+        return Err(policy_error("revocation action is not understood"));
     }
     Ok(())
 }

@@ -85,10 +85,10 @@ impl CriService {
 
     /// Open the store from the config and create a service.
     pub fn open(mut config: Config, engine: Arc<dyn Engine>) -> CrateResult<Self> {
-        if config.vulkan.is_none() {
-            if let Some(dri_dir) = &config.dri_dir {
-                config.vulkan = crate::vulkan::detect_linux_dri(dri_dir);
-            }
+        if config.vulkan.is_none()
+            && let Some(dri_dir) = &config.dri_dir
+        {
+            config.vulkan = crate::vulkan::detect_linux_dri(dri_dir);
         }
         if let Some(directory) = &config.runtime_config_dir {
             for (name, runtime) in crate::runtime_plugin::load(directory)? {
@@ -158,24 +158,23 @@ impl Inner {
     /// Reconcile a record with the engine (a container may have exited
     /// without the monitor noticing, e.g. across a daemon restart).
     fn reconcile(&self, mut record: ContainerRecord) -> ContainerRecord {
-        if record.state == StoredState::Running {
-            if let Ok(state) = self.engine.container_state(&record.id) {
-                if state.status == "stopped" || state.status == "created" {
-                    record.state = if state.status == "created" {
-                        StoredState::Created
-                    } else {
-                        StoredState::Exited
-                    };
-                    if state.exit_code >= 0 {
-                        record.exit_code = state.exit_code;
-                        record.reason = exit_reason(state.exit_code, state.oom_killed).into();
-                    }
-                    if record.finished_at_ns == 0 && record.state == StoredState::Exited {
-                        record.finished_at_ns = now_ns();
-                    }
-                    let _ = self.store.put_container(record.clone());
-                }
+        if record.state == StoredState::Running
+            && let Ok(state) = self.engine.container_state(&record.id)
+            && (state.status == "stopped" || state.status == "created")
+        {
+            record.state = if state.status == "created" {
+                StoredState::Created
+            } else {
+                StoredState::Exited
+            };
+            if state.exit_code >= 0 {
+                record.exit_code = state.exit_code;
+                record.reason = exit_reason(state.exit_code, state.oom_killed).into();
             }
+            if record.finished_at_ns == 0 && record.state == StoredState::Exited {
+                record.finished_at_ns = now_ns();
+            }
+            let _ = self.store.put_container(record.clone());
         }
         record
     }
@@ -903,14 +902,14 @@ impl RuntimeService for CriService {
         &self,
         request: Request<UpdateRuntimeConfigRequest>,
     ) -> std::result::Result<Response<UpdateRuntimeConfigResponse>, Status> {
-        if let Some(config) = request.into_inner().runtime_config {
-            if let Some(network) = config.network_config {
-                *self
-                    .inner
-                    .pod_cidr
-                    .write()
-                    .unwrap_or_else(|p| p.into_inner()) = network.pod_cidr;
-            }
+        if let Some(config) = request.into_inner().runtime_config
+            && let Some(network) = config.network_config
+        {
+            *self
+                .inner
+                .pod_cidr
+                .write()
+                .unwrap_or_else(|p| p.into_inner()) = network.pod_cidr;
         }
         Ok(Response::new(UpdateRuntimeConfigResponse {}))
     }
@@ -1175,10 +1174,10 @@ fn container_matches(record: &ContainerRecord, filter: Option<&ContainerFilter>)
     if !filter.pod_sandbox_id.is_empty() && filter.pod_sandbox_id != record.sandbox_id {
         return false;
     }
-    if let Some(state) = &filter.state {
-        if state.state != container_status(record).state {
-            return false;
-        }
+    if let Some(state) = &filter.state
+        && state.state != container_status(record).state
+    {
+        return false;
     }
     labels_match(&record.labels, &filter.label_selector)
 }
@@ -1361,10 +1360,10 @@ pub(crate) fn stop_pod_sandbox_sync(inner: &Inner, id: &str) -> CrateResult<()> 
         .engine
         .signal_container(&record.infra_container_id, 15);
     let state = inner.engine.container_state(&record.infra_container_id);
-    if let Ok(state) = state {
-        if state.status == "running" {
-            let _ = inner.engine.signal_container(&record.infra_container_id, 9);
-        }
+    if let Ok(state) = state
+        && state.status == "running"
+    {
+        let _ = inner.engine.signal_container(&record.infra_container_id, 9);
     }
     record.state = SandboxState::NotReady;
     inner.store.put_sandbox(record)?;
@@ -1412,17 +1411,16 @@ pub(crate) fn create_container_sync(
             .linux
             .as_ref()
             .and_then(|l| l.security_context.as_ref())
+            && let Some(options) = &security.namespace_options
         {
-            if let Some(options) = &security.namespace_options {
-                if options.network == NamespaceMode::Node as i32 {
-                    namespace_paths.network = None;
-                }
-                if options.ipc == NamespaceMode::Node as i32 {
-                    namespace_paths.ipc = None;
-                }
-                if options.pid == NamespaceMode::Node as i32 {
-                    namespace_paths.pid = None;
-                }
+            if options.network == NamespaceMode::Node as i32 {
+                namespace_paths.network = None;
+            }
+            if options.ipc == NamespaceMode::Node as i32 {
+                namespace_paths.ipc = None;
+            }
+            if options.pid == NamespaceMode::Node as i32 {
+                namespace_paths.pid = None;
             }
         }
         let hostname = sandbox.metadata.name.clone();
@@ -1603,18 +1601,16 @@ pub(crate) fn stop_container_sync(inner: &Inner, id: &str, timeout_secs: i64) ->
             _ => std::thread::sleep(Duration::from_millis(25)),
         }
     }
-    if let Ok(state) = inner.engine.container_state(id) {
-        if state.status == "stopped" {
-            if let Some(mut record) = inner.store.container(id) {
-                if record.state == StoredState::Running {
-                    record.state = StoredState::Exited;
-                    record.exit_code = state.exit_code;
-                    record.finished_at_ns = now_ns();
-                    record.reason = exit_reason(record.exit_code, state.oom_killed).into();
-                    let _ = inner.store.put_container(record);
-                }
-            }
-        }
+    if let Ok(state) = inner.engine.container_state(id)
+        && state.status == "stopped"
+        && let Some(mut record) = inner.store.container(id)
+        && record.state == StoredState::Running
+    {
+        record.state = StoredState::Exited;
+        record.exit_code = state.exit_code;
+        record.finished_at_ns = now_ns();
+        record.reason = exit_reason(record.exit_code, state.oom_killed).into();
+        let _ = inner.store.put_container(record);
     }
     if let Some(writer) = inner.logs.read().unwrap_or_else(|p| p.into_inner()).get(id) {
         writer.flush_partial();

@@ -256,10 +256,10 @@ fn decompress(bytes: &[u8]) -> Result<Vec<u8>, VmError> {
 }
 
 fn write_embedded(path: &Path, bytes: &[u8]) -> Result<(), VmError> {
-    if let Ok(existing) = std::fs::read(path) {
-        if existing == bytes {
-            return Ok(());
-        }
+    if let Ok(existing) = std::fs::read(path)
+        && existing == bytes
+    {
+        return Ok(());
     }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|err| {
