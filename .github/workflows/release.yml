@@ -9,6 +9,7 @@ on:
       - "v*"
   # Auto Tag pushes the tag with GITHUB_TOKEN, which does not fire push: tags.
   # Explicit workflow_dispatch trigger allows Auto Tag and maintainers to dispatch release workflows.
+  # Dispatched on a branch it is a dry run: everything is built and packaged, nothing is published.
   workflow_dispatch:
     inputs:
       ryd_kernel_release:
@@ -249,6 +250,11 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           version="${GITHUB_REF_NAME#v}"
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            # Dry run on a branch: the guests carry the workspace version.
+            version=$(cargo metadata --no-deps --format-version 1 \
+              | jq -r '.packages[] | select(.name == "oci-builder") | .version')
+          fi
           for bin_name in oci-builder oci-runner oci-cri; do
             bin="target/release/$bin_name"
             codesign --verify --verbose=2 "$bin"
@@ -292,6 +298,9 @@ jobs:
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME}"
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            version="v0.0.0-check.${GITHUB_RUN_ID}"
+          fi
           case "$version" in
             v*) ;;
             *)
@@ -334,6 +343,7 @@ jobs:
           fi
           (cd packages && sha256sum ./*.tar.gz ./*-vmlinuz ./*-initramfs ./*-guest-attestation.json > SHA256SUMS)
       - name: Publish the GitHub release
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           # This job downloads artifacts and does not check out the repo, so
@@ -368,6 +378,7 @@ jobs:
   # built with `vm` downloads that release's guest assets.
   publish-crate:
     name: publish oci-lib to crates.io
+    if: github.ref_type == 'tag'
     needs: github-release
     runs-on: ubuntu-latest
     permissions:
