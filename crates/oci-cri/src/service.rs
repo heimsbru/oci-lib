@@ -85,6 +85,11 @@ impl CriService {
 
     /// Open the store from the config and create a service.
     pub fn open(mut config: Config, engine: Arc<dyn Engine>) -> CrateResult<Self> {
+        if config.vulkan.is_none() {
+            if let Some(dri_dir) = &config.dri_dir {
+                config.vulkan = crate::vulkan::detect_linux_dri(dri_dir);
+            }
+        }
         if let Some(directory) = &config.runtime_config_dir {
             for (name, runtime) in crate::runtime_plugin::load(directory)? {
                 if config.runtimes.insert(name.clone(), runtime).is_some() {
@@ -957,6 +962,20 @@ impl RuntimeService for CriService {
                 HashMap::new()
             },
             runtime_handlers: std::iter::once(String::new())
+                .chain(
+                    self.inner
+                        .config
+                        .vulkan
+                        .as_ref()
+                        .filter(|_| {
+                            !self
+                                .inner
+                                .config
+                                .runtimes
+                                .contains_key(crate::vulkan::RUNTIME_HANDLER_VULKAN)
+                        })
+                        .map(|_| crate::vulkan::RUNTIME_HANDLER_VULKAN.to_string()),
+                )
                 .chain(self.inner.config.runtimes.keys().cloned())
                 .map(|name| RuntimeHandler {
                     name,
@@ -1376,8 +1395,8 @@ pub(crate) fn create_container_sync(
         .as_ref()
         .ok_or_else(|| Error::new(ErrorCode::InvalidArgument, "container image is missing", ""))?;
     let image = inner.find_image(&image_spec.image)?;
-    let plugin = crate::runtime_plugin::resolve(&inner.config, &sandbox.runtime_handler)?;
-    if !crate::runtime_plugin::matches_image(plugin, &image) {
+    let handler = crate::runtime_plugin::resolve(&inner.config, &sandbox.runtime_handler)?;
+    if !crate::runtime_plugin::matches_image(handler, &image) {
         return Err(Error::new(
             ErrorCode::InvalidArgument,
             "image platform does not match runtime handler",
@@ -1429,9 +1448,7 @@ pub(crate) fn create_container_sync(
             .map_err(|e| Error::new(ErrorCode::Internal, e.to_string(), ""))?;
         spec["process"]["user"] = serde_json::to_value(user)
             .map_err(|e| Error::new(ErrorCode::Internal, e.to_string(), ""))?;
-        if let Some(plugin) = plugin {
-            plugin.apply(&mut spec)?;
-        }
+        handler.apply(&mut spec)?;
         crate::dns::mount(spec.to_string(), &inner.config.root, &sandbox.id)
     })();
     let spec_json = match spec_json {
@@ -2347,5 +2364,79 @@ mod runtime_plugin_tests {
             spec["mounts"].as_array().unwrap().last().unwrap()["destination"],
             "/run/oci-cri-runtime"
         );
+    }
+
+    #[tokio::test]
+    async fn vulkan_handler_advertises_when_available_and_mounts_guest_vtest_socket() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config {
+            root: dir.path().join("root"),
+            vulkan: Some(crate::vulkan::VulkanBackend::GuestVtest {
+                socket: PathBuf::from(crate::vulkan::GUEST_VTEST_SOCKET),
+            }),
+            ..Config::default()
+        };
+        let engine = Arc::new(crate::test_support::FakeEngine::new(config.root.clone()));
+        engine.insert_image(crate::engine::EngineImage {
+            id: "vulkan-image".into(),
+            os: "linux".into(),
+            architecture: "arm64".into(),
+            spec: Some(crate::engine::ImageSpec {
+                entrypoint: vec!["/usr/bin/vulkaninfo".into()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        let service = CriService::open(config, engine).unwrap();
+        let status = service
+            .status(Request::new(StatusRequest { verbose: false }))
+            .await
+            .unwrap()
+            .into_inner();
+        assert!(status.runtime_handlers.iter().any(|h| h.name == "vulkan"));
+
+        let sandbox = run_pod_sandbox_sync(
+            &service.inner,
+            RunPodSandboxRequest {
+                runtime_handler: "vulkan".into(),
+                config: Some(PodSandboxConfig::default()),
+            },
+        )
+        .unwrap();
+        let id = create_container_sync(
+            &service.inner,
+            CreateContainerRequest {
+                pod_sandbox_id: sandbox.clone(),
+                config: Some(ContainerConfig {
+                    image: Some(ImageSpec {
+                        image: "vulkan-image".into(),
+                        ..Default::default()
+                    }),
+                    args: vec!["--summary".into()],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        stop_pod_sandbox_sync(&service.inner, &sandbox).unwrap();
+        let record = service.inner.container_record(&id).unwrap();
+        let spec: serde_json::Value = serde_json::from_str(&record.spec_json).unwrap();
+        assert!(spec["mounts"].as_array().unwrap().iter().any(|m| {
+            m["destination"] == crate::vulkan::CONTAINER_VTEST_DIR
+                && m["source"] == crate::vulkan::GUEST_VTEST_DIR
+        }));
+        assert_eq!(
+            spec["annotations"][crate::vulkan::ANNOTATION_VULKAN_VTEST],
+            "true"
+        );
+        let envs: Vec<&str> = spec["process"]["env"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        assert!(envs.contains(&"VN_DEBUG=vtest"));
+        assert!(envs.contains(&"VTEST_SOCKET_NAME=/run/ryd/vulkan.sock"));
     }
 }

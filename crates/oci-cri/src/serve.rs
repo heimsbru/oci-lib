@@ -29,7 +29,7 @@ use crate::engine::Engine;
 #[cfg(target_os = "linux")]
 use crate::error::{Error, ErrorCode};
 #[cfg(target_os = "linux")]
-use crate::proto::{GUEST_BANNER, VSOCK_PORT};
+use crate::proto::{GUEST_BANNER, VSOCK_PORT, VSOCK_VULKAN_PORT, VULKAN_READY_BYTE};
 #[cfg(target_os = "linux")]
 use crate::server;
 
@@ -83,6 +83,8 @@ pub fn engine_serve() -> Result<i32, Error> {
         // registry speaks plain HTTP and DockerInsecureSkipTLSVerify is what
         // unlocks the containers/image HTTPS→HTTP fallback.
         insecure_registries: true,
+        vulkan: None,
+        dri_dir: Some(PathBuf::from("/dev/dri")),
     };
     if !state_root
         .join(crate::config::INSECURE_REGISTRIES_MARKER)
@@ -92,6 +94,25 @@ pub fn engine_serve() -> Result<i32, Error> {
             "oci-cri: insecure registries enabled by guest default (no {} marker)",
             crate::config::INSECURE_REGISTRIES_MARKER
         );
+    }
+    if state_root
+        .join(crate::vulkan::VULKAN_VTEST_MARKER)
+        .is_file()
+    {
+        match start_guest_vulkan_relay() {
+            Ok(vtest_socket) => {
+                eprintln!(
+                    "oci-cri: guest Vulkan vtest relay listening on {} -> vsock:{VSOCK_VULKAN_PORT}",
+                    vtest_socket.display()
+                );
+                config.vulkan = Some(crate::vulkan::VulkanBackend::GuestVtest {
+                    socket: vtest_socket,
+                });
+            }
+            Err(err) => {
+                eprintln!("oci-cri: failed to start guest Vulkan vtest relay: {err}");
+            }
+        }
     }
     configure_guest_network(&mut config)?;
     config.validate()?;
@@ -415,6 +436,66 @@ fn accept_loop(listener: OwnedFd, socket: &PathBuf) -> Result<i32, Error> {
             let _ = io::copy(&mut unix_peer, &mut vsock_peer);
         });
     }
+}
+
+#[cfg(target_os = "linux")]
+fn start_guest_vulkan_relay() -> Result<PathBuf, Error> {
+    use std::os::unix::fs::PermissionsExt;
+    let unix_path = PathBuf::from(crate::vulkan::GUEST_VTEST_SOCKET);
+    if let Some(parent) = unix_path.parent() {
+        std::fs::create_dir_all(parent).map_err(io_err)?;
+        std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o755)).map_err(io_err)?;
+    }
+    let _ = std::fs::remove_file(&unix_path);
+    let unix_listener = std::os::unix::net::UnixListener::bind(&unix_path).map_err(io_err)?;
+    std::fs::set_permissions(&unix_path, std::fs::Permissions::from_mode(0o666)).map_err(io_err)?;
+    let vsock_listener = vsock_listen(VSOCK_VULKAN_PORT).map_err(|err| {
+        Error::new(
+            ErrorCode::Prerequisite,
+            format!("vulkan vsock listen: {err}"),
+            "",
+        )
+    })?;
+    thread::Builder::new()
+        .name("oci-cri-vk-guest".into())
+        .spawn(move || {
+            while let Ok((mut unix_client, _)) = unix_listener.accept() {
+                let mut vsock = match vsock_accept(&vsock_listener) {
+                    Ok(stream) => stream,
+                    Err(err) => {
+                        eprintln!("oci-cri: vulkan vsock accept: {err}");
+                        continue;
+                    }
+                };
+                if let Err(err) = vsock
+                    .write_all(&[VULKAN_READY_BYTE])
+                    .and_then(|()| vsock.flush())
+                {
+                    eprintln!("oci-cri: vulkan vsock wakeup: {err}");
+                    continue;
+                }
+                let Ok(mut vsock_peer) = vsock.try_clone() else {
+                    continue;
+                };
+                let Ok(mut unix_peer) = unix_client.try_clone() else {
+                    continue;
+                };
+                thread::spawn(move || {
+                    let _ = io::copy(&mut unix_client, &mut vsock);
+                });
+                thread::spawn(move || {
+                    let _ = io::copy(&mut vsock_peer, &mut unix_peer);
+                });
+            }
+        })
+        .map_err(|err| {
+            Error::new(
+                ErrorCode::Internal,
+                format!("vulkan relay thread: {err}"),
+                "",
+            )
+        })?;
+    Ok(unix_path)
 }
 
 #[cfg(target_os = "linux")]

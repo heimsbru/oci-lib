@@ -147,17 +147,17 @@ impl ImageService for CriService {
                 });
                 let image = crate::cri::image_reference::normalize(&spec.image)?;
                 crate::cri::registry_hosts::map_pull_host(&inner.store.sandboxes(), &image)?;
-                let plugin =
+                let handler =
                     crate::cri::runtime_plugin::resolve(&inner.config, &spec.runtime_handler)?;
                 let id = inner.engine.pull_image_for_platform(
                     &image,
                     auth.as_ref(),
                     inner.config.insecure_registries,
-                    plugin.map(|p| p.platform.as_str()),
+                    handler.platform_override(),
                 )?;
                 let matches = inner.engine.list_images("")?.iter().any(|image| {
                     image.matches_reference(&id)
-                        && crate::cri::runtime_plugin::matches_image(plugin, image)
+                        && crate::cri::runtime_plugin::matches_image(handler, image)
                 });
                 if !matches {
                     return Err(crate::cri::Error::new(

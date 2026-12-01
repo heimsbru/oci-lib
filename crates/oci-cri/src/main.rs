@@ -140,6 +140,8 @@ impl RuntimeArgs {
             streaming_port: self.streaming_port,
             pod_cidr: self.pod_cidr,
             insecure_registries: self.insecure_registries,
+            vulkan: None,
+            dri_dir: Some(PathBuf::from("/dev/dri")),
         }
     }
 }
